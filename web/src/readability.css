@@ -105,8 +105,6 @@ body {
 .ops-page { max-width: 1680px; }
 .ops-button, .ops-icon-button { font-weight: 650; }
 .ops-table td { padding-block: 16px; }
-.ops-table small, .ops-table td p { color: #a5b5cc; }
-.ops-table th { color: #b7c5da; }
 .ops-container-table td:nth-child(4) small { max-width: 30rem; overflow-wrap: anywhere; }
 .ops-journey-dates { min-width: 265px; }
 .ops-journey-date { grid-template-columns: 110px 1fr; font-size: 13px; }
@@ -114,7 +112,6 @@ body {
 .ops-filter-bar { overflow-x: auto; }
 .ops-filter-bar button { flex-shrink: 0; }
 .ops-panel-head, .ops-metric { min-width: 0; }
-.ops-panel-head p, .ops-header p { color: #a5b5cc; }
 .command-top-actions .command-live { font-size: 14px; }
 .command-nav a { font-size: 15px; }
 .command-user-copy strong { font-size: 14px; }
@@ -141,6 +138,3 @@ body {
 .login-command-card .login-remember { display: flex; align-items: center; gap: 10px; font-size: 15px; margin-block: 16px 8px; }
 .login-command-card .login-remember input { width: 18px; height: 18px; flex: 0 0 18px; accent-color: #ffde00; }
 .login-command-card .login-session-help { font-size: 13px; line-height: 1.5; margin-bottom: 16px; }
-.ops-metric-link { display: block; color: inherit; text-decoration: none; }
-.ops-metric-link:hover span { text-decoration: underline; }
-.ops-metric-link:focus-visible { outline: 2px solid #f4d80b; outline-offset: 5px; }

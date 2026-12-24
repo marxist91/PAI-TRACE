@@ -17,7 +17,10 @@ export function OpsHeader({
 }) {
   return (
     <header className="ops-header">
-      <div><h1>{title}</h1><p>{subtitle}</p></div>
+      <div>
+        <h1>{title}</h1>
+        <p>{subtitle}</p>
+      </div>
       {actions && <div className="ops-header-actions">{actions}</div>}
     </header>
   );
@@ -40,7 +43,10 @@ export function OpsPanel({
     <section className={`ops-panel ${className}`}>
       {(title || action) && (
         <div className="ops-panel-head">
-          <div>{title && <h2>{title}</h2>}{subtitle && <p>{subtitle}</p>}</div>
+          <div>
+            {title && <h2>{title}</h2>}
+            {subtitle && <p>{subtitle}</p>}
+          </div>
           {action && <div className="ops-panel-action">{action}</div>}
         </div>
       )}
@@ -54,18 +60,51 @@ export interface OpsMetricItem {
   label: string;
   value: number | string;
   icon: Icon;
+  caption?: string;
+  onSelect?: () => void;
+  selected?: boolean;
   tone?: 'default' | 'warning' | 'danger' | 'success';
 }
 
 export function OpsMetricStrip({ items }: { items: OpsMetricItem[] }) {
   return (
     <section className="ops-metric-strip" aria-label="Indicateurs de la page">
-      {items.map(({ label, value, icon: MetricIcon, tone = 'default', to }) => (
-        <article key={label} className={`ops-metric ops-metric-${tone}`}>
-          <MetricIcon size={24} weight="duotone" />
-          <div>{to ? <Link to={to} className="ops-metric-link"><span>{label} →</span><strong>{typeof value === 'number' ? value.toLocaleString('fr-FR') : value}</strong></Link> : <><span>{label}</span><strong>{typeof value === 'number' ? value.toLocaleString('fr-FR') : value}</strong></>}</div>
-        </article>
-      ))}
+      {items.map(({ label, value, icon: MetricIcon, tone = 'default', to, caption, onSelect, selected }) => {
+        const content = (
+          <>
+            <span>
+              <MetricIcon size={20} weight="duotone" />
+              {label}
+            </span>
+            <strong>{typeof value === 'number' ? value.toLocaleString('fr-FR') : value}</strong>
+            {caption && <small>{caption}</small>}
+          </>
+        );
+        const className = `ops-metric ops-metric-${tone}`;
+        if (to)
+          return (
+            <Link key={label} to={to} className={className}>
+              {content}
+            </Link>
+          );
+        if (onSelect)
+          return (
+            <button
+              type="button"
+              key={label}
+              className={className}
+              onClick={onSelect}
+              aria-pressed={selected}
+            >
+              {content}
+            </button>
+          );
+        return (
+          <article key={label} className={className}>
+            {content}
+          </article>
+        );
+      })}
     </section>
   );
 }

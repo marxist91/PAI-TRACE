@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { Fragment, useEffect, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   ArrowsLeftRight,
@@ -14,7 +14,7 @@ import {
   Users,
   Warning,
   X,
-  UserCircle,
+  CaretRight,
   FileXls,
   Anchor,
   Warehouse,
@@ -24,6 +24,7 @@ import { Link, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
 import { notificationService } from '../services/api';
 import { createRealtimeSocket } from '../services/realtime';
+import { OcreBrand, ThemeSwitch } from './OcreBrand';
 import NotificationCenter from './NotificationCenter';
 import PageLoader from './PageLoader';
 
@@ -67,25 +68,51 @@ const piaNavItems: typeof navItems = [
 const roleLabels: Record<string, string> = {
   ADMIN: 'Administrateur',
   LOGISTICIEN: 'Logisticien PAL',
-  CONTROLEUR_LCT: 'Contrôleur LCT', CONTROLEUR_TOGO: 'Contrôleur Togo Terminal', AGENT_PIA: 'Agent PIA',
+  CONTROLEUR_LCT: 'Contrôleur LCT',
+  CONTROLEUR_TOGO: 'Contrôleur Togo Terminal',
+  AGENT_PIA: 'Agent PIA',
 };
 
 function Navigation({ items, close }: { items: typeof navItems; close?: () => void }) {
   const location = useLocation();
 
   return (
-    <nav className="command-nav" aria-label="Navigation principale">
+    <nav className="menu" aria-label="Navigation principale">
+      <h3>Opérations</h3>
       {items.map((item) => {
-        const active = item.path === '/' ? location.pathname === '/' : location.pathname.startsWith(item.path);
+        const active =
+          item.path === '/' ? location.pathname === '/' : location.pathname.startsWith(item.path);
         const NavIcon = item.icon;
         return (
-          <Link key={item.path} to={item.path} onClick={close} className={active ? 'active' : ''} title={item.label}>
-            <NavIcon size={23} weight={active ? 'fill' : 'regular'} />
-            <span>{item.label}</span>
-          </Link>
+          <Fragment key={item.path}>
+            {item.path === '/rapports' && <h3>Gestion</h3>}
+            <Link
+              aria-current={active ? 'page' : undefined}
+              to={item.path}
+              onClick={close}
+              className={active ? 'current' : ''}
+              title={item.label}
+            >
+              <NavIcon size={23} weight={active ? 'fill' : 'regular'} />
+              <span>{item.label}</span>
+            </Link>
+          </Fragment>
         );
       })}
     </nav>
+  );
+}
+
+function LocalClock() {
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => {
+    const interval = window.setInterval(() => setNow(new Date()), 15000);
+    return () => window.clearInterval(interval);
+  }, []);
+  return (
+    <time>
+      {now.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit', timeZone: 'UTC' })} GMT
+    </time>
   );
 }
 
@@ -97,6 +124,24 @@ export default function Layout() {
   const [mobileOpen, setMobileOpen] = useState(false);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [logoutError, setLogoutError] = useState('');
+  const [online, setOnline] = useState<boolean | null>(null);
+  useEffect(() => {
+    if (!mobileOpen) return;
+    document.getElementById('closemenu')?.focus();
+    const close = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setMobileOpen(false);
+    };
+    const wide = window.matchMedia('(min-width: 1211px)');
+    const closeWide = () => setMobileOpen(false);
+    window.addEventListener('keydown', close);
+    wide.addEventListener('change', closeWide);
+    return () => {
+      window.removeEventListener('keydown', close);
+      wide.removeEventListener('change', closeWide);
+      document.getElementById('expand')?.focus({ preventScroll: true });
+    };
+  }, [mobileOpen]);
+
   const notificationsQuery = useQuery({
     queryKey: ['notifications'],
     queryFn: () => notificationService.getAll({ limit: 30 }),
@@ -106,6 +151,10 @@ export default function Layout() {
   useEffect(() => {
     if (!accessToken) return;
     const socket = createRealtimeSocket(accessToken);
+
+    socket.on('connect', () => setOnline(true));
+    socket.on('disconnect', () => setOnline(false));
+    socket.on('connect_error', () => setOnline(false));
 
     const refreshOperations = () => {
       queryClient.invalidateQueries({ queryKey: ['conteneurs'] });
@@ -126,8 +175,14 @@ export default function Layout() {
     };
   }, [accessToken, queryClient]);
 
-  const activeNavItems = user?.role === 'CONTROLEUR_LCT' || user?.role === 'CONTROLEUR_TOGO' ? terminalNavItems
-        : user?.role === 'AGENT_PIA' ? piaNavItems : user?.role === 'ADMIN' ? navItems : navItems.filter(item => !['/parametres', '/utilisateurs'].includes(item.path));
+  const activeNavItems =
+    user?.role === 'CONTROLEUR_LCT' || user?.role === 'CONTROLEUR_TOGO'
+      ? terminalNavItems
+      : user?.role === 'AGENT_PIA'
+        ? piaNavItems
+        : user?.role === 'ADMIN'
+          ? navItems
+          : navItems.filter((item) => !['/parametres', '/utilisateurs'].includes(item.path));
   const homeTitles: Record<string, string> = {
     ADMIN: 'Administration',
     LOGISTICIEN: 'Centre des opérations',
@@ -135,70 +190,107 @@ export default function Layout() {
     CONTROLEUR_TOGO: 'Poste Togo Terminal',
     AGENT_PIA: 'Réception PIA',
   };
-  const pageTitle = location.pathname === '/'
-    ? homeTitles[user?.role ?? ''] ?? 'PIA-TRACE'
-    : activeNavItems.find((item) => item.path !== '/' && location.pathname.startsWith(item.path))?.label ?? 'PIA-TRACE';
-
+  const homeTitle = homeTitles[user?.role ?? ''] ?? 'PIA-TRACE';
+  const pageTitle =
+    activeNavItems.find(
+      (item) => item.path === location.pathname || location.pathname.startsWith(item.path + '/'),
+    )?.label ?? (location.pathname === '/sejours' ? 'En séjour' : 'PIA-TRACE');
+  const unread = notificationsQuery.data?.data.unreadCount ?? 0;
   const handleLogout = async () => {
     try {
       await logout();
       navigate('/login');
-    } catch { setLogoutError('Déconnexion non confirmée par le serveur. Vérifiez la connexion et réessayez.'); }
+    } catch {
+      setLogoutError('Déconnexion non confirmée par le serveur. Vérifiez la connexion et réessayez.');
+    }
   };
 
+  const closeMenu = () => setMobileOpen(false);
   return (
-    <div className="command-shell">
-      <aside className="command-sidebar">
-        <Link to="/" className="command-brand" aria-label="PIA-TRACE, accueil">
-          <img src="/togo-port-logo.jpg" alt="Logo du Port Autonome de Lomé" />
-          <span><strong>PIA-TRACE</strong><small>Port Autonome de Lomé</small></span>
-        </Link>
-        <Navigation items={activeNavItems} />
-        <div className="command-sidebar-foot">
-          <button onClick={handleLogout}><SignOut size={18} /><span>Déconnexion</span></button>
-        </div>
-      </aside>
-
-      {mobileOpen && (
-        <div className="command-mobile-layer">
-          <button className="command-mobile-backdrop" onClick={() => setMobileOpen(false)} aria-label="Fermer le menu" />
-          <aside className="command-mobile-menu">
-            <div className="flex items-center justify-between">
-              <Link to="/" className="command-brand" onClick={() => setMobileOpen(false)}>
-                <img src="/togo-port-logo.jpg" alt="Logo du Port Autonome de Lomé" />
-                <span><strong>PIA-TRACE</strong><small>Port Autonome de Lomé</small></span>
-              </Link>
-              <button onClick={() => setMobileOpen(false)} aria-label="Fermer"><X size={22} /></button>
-            </div>
-            <Navigation items={activeNavItems} close={() => setMobileOpen(false)} />
-            <div className="command-sidebar-foot command-mobile-foot">
-              <button onClick={handleLogout}><SignOut size={18} /><span>Déconnexion</span></button>
-            </div>
-          </aside>
-        </div>
-      )}
-
-      <div className="command-content">
-        <header className="command-topbar">
-          <button className="command-menu-button" onClick={() => setMobileOpen(true)} aria-label="Ouvrir le menu"><List size={22} /></button>
-          <h1>{pageTitle}</h1>
-          <div className="command-top-actions">
-            <div className="command-account"><UserCircle size={20} weight="duotone" /><span><strong>{user?.prenom} {user?.nom}</strong><small>{roleLabels[user?.role ?? ''] ?? user?.role}</small></span></div>
-            <div className="command-live"><span /><b className="live-online">En direct</b><b className="live-offline">Hors connexion</b></div>
-            <div className="command-time"><Clock size={17} /> {new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })} GMT</div>
+    <div id="app-shell">
+      <div className="ocre chrome">
+        {mobileOpen && (
+          <button id="shade" className="open" onClick={closeMenu} aria-label="Fermer le menu" tabIndex={-1} />
+        )}
+        <aside id="drawer" className={mobileOpen ? 'open' : ''}>
+          <div className="line">
+            <Link to="/" aria-label="PIA-TRACE, accueil" onClick={closeMenu}>
+              <OcreBrand />
+            </Link>
+            <button className="icon end" id="closemenu" onClick={closeMenu} aria-label="Fermer le menu">
+              <X size={21} />
+            </button>
+          </div>
+          <Navigation items={activeNavItems} close={closeMenu} />
+          <div className="sidefoot">
             <button
+              onClick={() => {
+                closeMenu();
+                void handleLogout();
+              }}
+            >
+              <SignOut size={20} />
+              Déconnexion
+            </button>
+          </div>
+        </aside>
+      </div>
+      <div className="stage" inert={mobileOpen}>
+        <div className="ocre app-bar">
+          <header className="top">
+            <button
+              id="expand"
+              className="icon"
+              aria-expanded={mobileOpen}
+              aria-controls="drawer"
+              onClick={() => setMobileOpen(true)}
+              aria-label="Ouvrir le menu"
+            >
+              <List size={23} />
+            </button>
+            <Link to="/" className="mini" aria-label="PIA-TRACE, accueil">
+              <img src="/togo-port-logo.jpg" alt="" />
+            </Link>
+            <div className="line">
+              <span>{homeTitle}</span>
+              <CaretRight size={17} />
+              {pageTitle}
+            </div>
+            <div className="end live" data-online={online}>
+              {online === null ? 'Connexion…' : online ? 'En direct' : 'Direct indisponible'}
+              <LocalClock />
+            </div>
+            <ThemeSwitch />
+            <button
+              className="icon bell"
               type="button"
-              className="command-notification"
-              aria-label={`Consulter les notifications${notificationsQuery.data?.data.unreadCount ? `, ${notificationsQuery.data.data.unreadCount} non lues` : ''}`}
+              aria-label={`Consulter les notifications${unread ? `, ${unread} non lues` : ''}`}
               aria-expanded={notificationsOpen}
               onClick={() => setNotificationsOpen(true)}
             >
-              <Bell size={20} />
-              {!!notificationsQuery.data?.data.unreadCount && <span>{Math.min(notificationsQuery.data.data.unreadCount, 99)}</span>}
+              <Bell size={23} />
+              {unread > 0 && <span>{unread > 99 ? '99+' : unread}</span>}
             </button>
-          </div>
-        </header>
-        <main className="command-main">{logoutError && <p role="alert">{logoutError}</p>}<PageLoader key={location.pathname}><Outlet /></PageLoader></main>
+            <div className="profile" title={`${user?.prenom} ${user?.nom} · ${roleLabels[user?.role ?? '']}`}>
+              <span className="avatar" aria-hidden="true">
+                {user?.prenom?.[0]}
+                {user?.nom?.[0]}
+              </span>
+              <div>
+                <b>
+                  {user?.prenom} {user?.nom}
+                </b>
+                <small>{roleLabels[user?.role ?? ''] ?? user?.role}</small>
+              </div>
+            </div>
+          </header>
+        </div>
+        <main className="command-main">
+          {logoutError && <p role="alert">{logoutError}</p>}
+          <PageLoader key={location.pathname}>
+            <Outlet />
+          </PageLoader>
+        </main>
       </div>
       <NotificationCenter open={notificationsOpen} onClose={() => setNotificationsOpen(false)} />
     </div>

@@ -1,6 +1,14 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { inOperationPeriod, operationRange } from '../src/utils/operation-period';
+import { inOperationPeriod, operationRange, transferLabel } from '../src/utils/operation-period';
+
+test('pilotage et rapports : moyenne absente, nulle ou arrondie à la minute', () => {
+  assert.equal(transferLabel(null), 'Non disponible');
+  assert.equal(transferLabel(undefined), 'Non disponible');
+  assert.equal(transferLabel(0), '0 h 00 min');
+  assert.equal(transferLabel(2.999), '3 h 00 min');
+  assert.equal(transferLabel(26.1), '26 h 06 min');
+});
 
 test('VAQ et sorties de période sont indépendants du statut et de leur date respective', () => {
   const rows = [

@@ -1,0 +1,29 @@
+<svg class="yard" viewBox="0 0 740 452" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+<defs>
+<pattern id="roads" width="94" height="47" patternUnits="userSpaceOnUse"><path d="M0 0 94 47M0 47 94 0" fill="none" stroke="#714c00" stroke-opacity=".19"/></pattern>
+<linearGradient id="fade" x2="0" y2="1"><stop stop-color="white" stop-opacity="0"/><stop offset=".35" stop-color="white"/></linearGradient><mask id="mapfade"><rect width="740" height="452" fill="url(#fade)"/></mask>
+<g id="box" stroke="#24241d" stroke-width="1.6" stroke-linejoin="round">
+<path d="M0 61 160 0 220 25 60 86Z" fill="var(--roof)"/>
+<path d="M0 61 60 86V151L0 126Z" fill="var(--left)"/>
+<path d="M60 86 220 25V90L60 151Z" fill="var(--side)"/>
+<g fill="none" stroke-width="1.6" opacity=".7">
+<path d="M67 90v51l2 -1v-51 M8 61l49 20"/><path d="M74 87.33125v51l2 -1v-51 M15 58.33125l49 20"/><path d="M81 84.6625v51l2 -1v-51 M22 55.6625l49 20"/><path d="M88 81.99375v51l2 -1v-51 M29 52.99375l49 20"/><path d="M95 79.325v51l2 -1v-51 M36 50.325l49 20"/><path d="M102 76.65625v51l2 -1v-51 M43 47.65625l49 20"/><path d="M109 73.9875v51l2 -1v-51 M50 44.9875l49 20"/><path d="M116 71.31875v51l2 -1v-51 M57 42.31875l49 20"/><path d="M123 68.65v51l2 -1v-51 M64 39.65l49 20"/><path d="M130 65.98125v51l2 -1v-51 M71 36.98125l49 20"/><path d="M137 63.3125v51l2 -1v-51 M78 34.3125l49 20"/><path d="M144 60.64375v51l2 -1v-51 M85 31.64375l49 20"/><path d="M151 57.975v51l2 -1v-51 M92 28.975l49 20"/><path d="M158 55.30625v51l2 -1v-51 M99 26.30625l49 20"/><path d="M165 52.6375v51l2 -1v-51 M106 23.637500000000003l49 20"/><path d="M172 49.96875v51l2 -1v-51 M113 20.96875l49 20"/><path d="M179 47.3v51l2 -1v-51 M120 18.299999999999997l49 20"/><path d="M186 44.63125v51l2 -1v-51 M127 15.631250000000001l49 20"/><path d="M193 41.9625v51l2 -1v-51 M134 12.962499999999999l49 20"/><path d="M200 39.29375v51l2 -1v-51 M141 10.293750000000003l49 20"/><path d="M207 36.625v51l2 -1v-51 M148 7.625l49 20"/><path d="M214 33.95625v51l2 -1v-51 M155 4.956249999999997l49 20"/>
+<path d="M5 69 55 90V143L5 122ZM30 80V132M12 75V122M22 79V126M38 86V133M48 90V137M8 104l18 7M34 115l18 7"/>
+</g><path d="M164 53l46 -17v16l-46 17Z" fill="var(--roof)" stroke="none"/><text transform="matrix(1 -.38 0 1 168 64)" font-size="8.3" font-family="Arial" letter-spacing=".7" font-weight="bold" fill="#292921" stroke="none">PAL</text>
+<g stroke-width="3" fill="none"><path d="M60 86v65M0 61v65M220 25v65"/></g></g>
+</defs>
+<g mask="url(#mapfade)"><rect width="740" height="452" fill="url(#roads)"/>
+<path d="M-90 377 786 43M-90 532 787 198" fill="none" stroke="#fff4bf" stroke-width="4"/>
+<path d="M-90 389 786 55M-90 544 787 210" fill="none" stroke="#fff7cf" stroke-width="2.4" stroke-dasharray="20 11"/>
+<path d="M348 483 750 330M370 490 772 337M66 95 752 381" fill="none" stroke="#785408" opacity=".4" stroke-width="2"/>
+</g>
+<path d="M71 315 461 166 722 273 342 420Z" fill="#674b08" opacity=".19"/>
+<g style="--roof:#fcfbef;--left:#b0aea0;--side:#e4e3d8"><use href="#box" transform="translate(305 104)"/><use href="#box" transform="translate(370 131)"/></g>
+<g style="--roof:#707269;--left:#33342e;--side:#4b4d45"><use href="#box" transform="translate(135 169)"/><use href="#box" transform="translate(200 196)"/><use href="#box" transform="translate(435 158)"/></g>
+<g style="--roof:#ffda66;--left:#c7890a;--side:#edaf18"><use href="#box" transform="translate(265 223)"/><use href="#box" transform="translate(435 91)"/></g>
+<g style="--roof:#fefef6;--left:#b0aea0;--side:#ecebe2"><use href="#box" transform="translate(135 102)"/></g>
+
+<g style="--roof:#ffdf77;--left:#cb900d;--side:#f2b922"><use href="#box" transform="translate(220 66)"/></g>
+<g fill="#282922"><path d="M218 126 380 64 442 90 279 153Z" fill="#3a3930" stroke="#21211d" stroke-width="2"/><path d="M226 126 380 69 433 90 280 147Z" fill="#cc9211"/><path d="M216 126v-9l164-62 64 26v10l-164 63v-10l152-59-52-21Z"/><path d="M216 116l64 27v10l-64-26ZM281 93l62 26-9 3-62-26ZM344 69l62 26-9 4-62-26Z"/></g>
+<path d="M220 123V0M380 60V0M280 148V0M440 86V0" stroke="#292921" fill="none" stroke-width="2.8"/>
+<g transform="translate(36 368) skewY(-21)" fill="#fff5bc"><path d="M0 0h53v-8l22 14-22 14v-8H0Z"/><path d="M90 0h14v12H90ZM114 0h14v12h-14Z"/></g></svg>

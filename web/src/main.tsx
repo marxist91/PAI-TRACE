@@ -7,6 +7,8 @@ import App from './App';
 import './index.css';
 // Readability must follow the legacy component rules.
 import './readability.css';
+import './ocre.css';
+import './operations.css';
 
 const queryClient = new QueryClient({
   defaultOptions: {

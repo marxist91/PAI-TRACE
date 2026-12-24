@@ -4,16 +4,10 @@ import { CurrentPiaStockPanel } from '../components/CurrentPiaStockPanel';
 import { OperationPeriodPicker } from '../components/OperationPeriodPicker';
 import { useQuery } from '@tanstack/react-query';
 import { Bar, BarChart, CartesianGrid, LabelList, Legend, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
-import { operationPeriodLabel } from '../utils/operation-period';
+import { operationPeriodLabel, transferLabel } from '../utils/operation-period';
 import { ArrowCircleDown, ArrowCircleUp, ChartBar, Clock, DownloadSimple, ShippingContainer, WarningCircle } from '@phosphor-icons/react';
 import { operationService, type OperationPeriod, type OperationExportKind } from '../services/api';
 import { OpsHeader, OpsMetricStrip, OpsPage, OpsPanel, OpsState } from '../components/OperationsUI';
-
-const transferLabel = (hours: number | null | undefined) => {
-  if (hours == null) return 'Non disponible';
-  const minutes = Math.round(hours * 60);
-  return `${Math.floor(minutes / 60)} h ${String(minutes % 60).padStart(2, '0')} min`;
-};
 
 export default function RapportsPage() {
   const { user } = useAuth();
@@ -74,10 +68,10 @@ export default function RapportsPage() {
         {dailyData.length ? <>
           <div className="ops-chart" role="img" aria-label="Évolution quotidienne du stock PIA. Les valeurs exactes sont disponibles dans le détail journalier ci-dessous.">
             <ResponsiveContainer width="100%" height="100%"><LineChart data={dailyData} margin={{ top: 12, right: 24, bottom: 8, left: 0 }} accessibilityLayer>
-              <CartesianGrid stroke="#233957" vertical={false} /><XAxis dataKey="jour" stroke="#8295b2" minTickGap={20} />
-              <YAxis stroke="#8295b2" allowDecimals={false} domain={[0, 'auto']} />
-              <Tooltip contentStyle={{ background: '#081b36', border: '1px solid #3a5072' }} labelFormatter={(_label, payload) => { const day = payload?.[0]?.payload; return day ? `${day.jour}${day.partiel ? ' — en cours' : ' — fin de journée'}` : _label; }} />
-              <Legend /><Line type="linear" dataKey="stockFin" name="Stock PIA (conteneurs)" stroke="#f4d80b" strokeWidth={2} dot={{ r: 3 }} isAnimationActive={false} />
+              <CartesianGrid stroke="var(--line)" vertical={false} /><XAxis dataKey="jour" stroke="var(--muted)" minTickGap={20} />
+              <YAxis stroke="var(--muted)" allowDecimals={false} domain={[0, 'auto']} />
+              <Tooltip contentStyle={{ background: 'var(--paper)', border: '1px solid var(--field)' }} labelFormatter={(_label, payload) => { const day = payload?.[0]?.payload; return day ? `${day.jour}${day.partiel ? ' — en cours' : ' — fin de journée'}` : _label; }} />
+              <Legend /><Line type="linear" dataKey="stockFin" name="Stock PIA (conteneurs)" stroke="var(--chart-gold)" strokeWidth={2} dot={{ r: 3 }} isAnimationActive={false} />
             </LineChart></ResponsiveContainer>
           </div>
           {dailyData.some(day => day.ecartStock !== 0) && <p role="alert">Des écarts journaliers sont présents : consultez le détail avant d’interpréter cette évolution.</p>}
@@ -88,8 +82,8 @@ export default function RapportsPage() {
         </> : <OpsState icon={Clock} title="Période non commencée" />}
       </OpsPanel>
       <div className="ops-report-grid">
-        <OpsPanel title="Comparaison des terminaux" subtitle="Chaque opération est comptée à sa propre date. Les volumes ne représentent pas nécessairement les mêmes conteneurs."><div className="ops-chart"><ResponsiveContainer width="100%" height="100%"><BarChart data={terminalData} accessibilityLayer><CartesianGrid stroke="#233957" vertical={false} /><XAxis dataKey="name" stroke="#8295b2" /><YAxis stroke="#8295b2" allowDecimals={false} /><Tooltip contentStyle={{ background: '#081b36', border: '1px solid #3a5072' }} /><Legend /><Bar dataKey="sortiesTerminal" name="Sorties terminal" fill="#f4d80b" /><Bar dataKey="entreesPia" name="Entrées PIA" fill="#3d8eff" /><Bar dataKey="sortiesPia" name="Sorties PIA" fill="#4ade80" /></BarChart></ResponsiveContainer></div></OpsPanel>
-        <OpsPanel title="Entrées et sorties PIA par jour" subtitle="Dates des opérations en heure de Lomé (UTC). Les jours écoulés sans mouvement restent visibles.">{dailyData.length ? <div className="ops-chart"><ResponsiveContainer width="100%" height="100%"><BarChart data={dailyData} accessibilityLayer><CartesianGrid stroke="#233957" vertical={false} /><XAxis dataKey="jour" stroke="#8295b2" minTickGap={20} /><YAxis stroke="#8295b2" allowDecimals={false} /><Tooltip contentStyle={{ background: '#081b36', border: '1px solid #3a5072' }} /><Legend /><Bar dataKey="entrees" name="Entrées PIA" fill="#3d8eff" /><Bar dataKey="sorties" name="Sorties PIA" fill="#4ade80" /></BarChart></ResponsiveContainer></div> : <OpsState icon={Clock} title="Période non commencée" />}</OpsPanel>
+        <OpsPanel title="Comparaison des terminaux" subtitle="Chaque opération est comptée à sa propre date. Les volumes ne représentent pas nécessairement les mêmes conteneurs."><div className="ops-chart"><ResponsiveContainer width="100%" height="100%"><BarChart data={terminalData} accessibilityLayer><CartesianGrid stroke="var(--line)" vertical={false} /><XAxis dataKey="name" stroke="var(--muted)" /><YAxis stroke="var(--muted)" allowDecimals={false} /><Tooltip contentStyle={{ background: 'var(--paper)', border: '1px solid var(--field)' }} /><Legend /><Bar dataKey="sortiesTerminal" name="Sorties terminal" fill="var(--chart-gold)" /><Bar dataKey="entreesPia" name="Entrées PIA" fill="var(--ink)" /><Bar dataKey="sortiesPia" name="Sorties PIA" fill="var(--green)" /></BarChart></ResponsiveContainer></div></OpsPanel>
+        <OpsPanel title="Entrées et sorties PIA par jour" subtitle="Dates des opérations en heure de Lomé (UTC). Les jours écoulés sans mouvement restent visibles.">{dailyData.length ? <div className="ops-chart"><ResponsiveContainer width="100%" height="100%"><BarChart data={dailyData} accessibilityLayer><CartesianGrid stroke="var(--line)" vertical={false} /><XAxis dataKey="jour" stroke="var(--muted)" minTickGap={20} /><YAxis stroke="var(--muted)" allowDecimals={false} /><Tooltip contentStyle={{ background: 'var(--paper)', border: '1px solid var(--field)' }} /><Legend /><Bar dataKey="entrees" name="Entrées PIA" fill="var(--ink)" /><Bar dataKey="sorties" name="Sorties PIA" fill="var(--green)" /></BarChart></ResponsiveContainer></div> : <OpsState icon={Clock} title="Période non commencée" />}</OpsPanel>
       </div>
       <OpsPanel title="Détail des volumes par terminal" subtitle="Les totaux correspondent aux opérations de la période sélectionnée."><div className="ops-table-wrap"><table className="ops-table"><thead><tr><th>Terminal d’origine</th><th>Sorties terminal</th><th>Entrées PIA</th><th>Sorties PIA</th></tr></thead><tbody>{terminalData.map(item => <tr key={item.terminal}><td>{item.name}</td><td>{item.sortiesTerminal}</td><td>{item.entreesPia}</td><td>{item.sortiesPia}</td></tr>)}</tbody></table></div></OpsPanel>
       <OpsPanel title="Durées des séjours terminés" subtitle="Sorties PIA de la période : durée complète depuis l’entrée, même si elle précède la période. Les séjours encore en cours sont exclus.">
@@ -112,12 +106,12 @@ export default function RapportsPage() {
         {stats?.sejoursMesures ? <div className="ops-chart" role="img" aria-label={`Répartition des ${stats.sejoursMesures} séjours terminés : ${stats.sejoursParDuree.map(item => `${item.tranche} : ${item.nombre}`).join(' ; ')}`}>
           <ResponsiveContainer width="100%" height="100%">
             <BarChart data={stats.sejoursParDuree} layout="vertical" margin={{ top: 8, right: 36, bottom: 8, left: 8 }} accessibilityLayer>
-              <CartesianGrid stroke="#233957" horizontal={false} />
-              <XAxis type="number" stroke="#8295b2" allowDecimals={false} />
-              <YAxis type="category" dataKey="tranche" width={145} stroke="#8295b2" tick={{ fontSize: 12 }} />
-              <Tooltip contentStyle={{ background: '#081b36', border: '1px solid #3a5072' }} cursor={{ fill: '#17316b' }} />
-              <Bar dataKey="nombre" name="Séjours terminés" fill="#3d8eff" barSize={28}>
-                <LabelList dataKey="nombre" position="right" fill="#e2e8f0" />
+              <CartesianGrid stroke="var(--line)" horizontal={false} />
+              <XAxis type="number" stroke="var(--muted)" allowDecimals={false} />
+              <YAxis type="category" dataKey="tranche" width={145} stroke="var(--muted)" tick={{ fontSize: 12 }} />
+              <Tooltip contentStyle={{ background: 'var(--paper)', border: '1px solid var(--field)' }} cursor={{ fill: 'var(--soft)' }} />
+              <Bar dataKey="nombre" name="Séjours terminés" fill="var(--ink)" barSize={28}>
+                <LabelList dataKey="nombre" position="right" fill="var(--ink)" />
               </Bar>
             </BarChart>
           </ResponsiveContainer>

@@ -1,4 +1,10 @@
 export type Period = 'jour' | 'semaine' | 'mois';
+export const transferLabel = (hours: number | null | undefined) => {
+  if (hours == null) return 'Non disponible';
+  const minutes = Math.round(hours * 60);
+  return `${Math.floor(minutes / 60)} h ${String(minutes % 60).padStart(2, '0')} min`;
+};
+
 /** Lomé/UTC, semaine lundi-dimanche ; borne de fin exclusive. */
 export function operationRange(period: Period, date: string) {
   const start = new Date(`${date}T00:00:00.000Z`);
