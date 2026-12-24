@@ -259,6 +259,11 @@ export const consignataireService = {
   getAll: () => api.get<{ consignataires: Consignataire[] }>('/consignataires'),
 };
 
+type BatchData = { date: string; notes: string; rows: Pick<Conteneur, 'id' | 'updatedAt'>[] };
+export type OperationBatchData = BatchData & (
+  { terminal: 'LCT' | 'TOGO' } | { action: 'ENTREE_PIA' } | { action: 'SORTIE_PIA'; paysDestination: string }
+);
+
 // Conteneurs
 export const conteneurService = {
   getAll: (params?: { statut?: string; search?: string }) =>
@@ -271,8 +276,8 @@ export const conteneurService = {
   delete: (id: number) => api.delete(`/conteneurs/${id}`),
   addCheckpoint: (id: number, data: CreateCheckpointRequest) =>
     api.post<{ checkpoint: Checkpoint }>(`/conteneurs/${id}/checkpoints`, data),
-  terminalExits: (data: { terminal: 'LCT' | 'TOGO'; date: string; notes: string; rows: Pick<Conteneur, 'id' | 'updatedAt'>[] }) =>
-    api.post<{ count: number }>('/conteneurs/sorties-terminal', data, { timeout: 30000 }),
+  recordBatch: (data: OperationBatchData) =>
+    api.post<{ count: number }>('terminal' in data ? '/conteneurs/sorties-terminal' : '/conteneurs/operations-pia', data, { timeout: 30000 }),
 };
 
 export const manifesteService = {
@@ -323,7 +328,7 @@ export interface CurrentPiaStock {
   critiques: number;
   sansAlerte: number;
   repartition: { tranche: string; nombre: number }[];
-  conteneurs: { id: number; numeroConteneur: string | null; numeroBL: string; terminalAffecte: string | null; paysDestination: string | null; dateEntreePia: string; heuresSejour: number; niveau: string }[];
+  conteneurs: (Pick<Conteneur, 'id' | 'numeroConteneur' | 'numeroBL' | 'terminalAffecte' | 'paysDestination' | 'updatedAt' | 'statut' | 'dateSortiePia'> & { dateEntreePia: string; heuresSejour: number; niveau: string })[];
 }
 
 export const userService = {

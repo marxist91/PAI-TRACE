@@ -6,6 +6,7 @@ import { operationService } from '../services/api';
 import { useAuth } from '../contexts/AuthContext';
 import { OpsHeader, OpsMetricStrip, OpsPanel, OpsState } from './OperationsUI';
 import { QueueCard, QueueReference, queueTime, terminalLabel } from './QueueCard';
+import { BatchCheckbox, OperationBatch, type BatchRow } from './OperationBatch';
 
 type Terminal = 'TOUS' | 'LCT' | 'TOGO';
 function duration(hours: number) {
@@ -35,6 +36,8 @@ export function CurrentPiaStockPanel({
   const { user } = useAuth();
   const canExit = !!user && ['ADMIN', 'LOGISTICIEN', 'AGENT_PIA'].includes(user.role);
   const [filter, setFilter] = useState('tous');
+  const [checked, setChecked] = useState<BatchRow[]>([]);
+  const [country, setCountry] = useState('');
   const [exporting, setExporting] = useState(false);
   const [error, setError] = useState('');
   const query = useQuery({
@@ -46,7 +49,8 @@ export function CurrentPiaStockPanel({
   const rows =
     stock?.conteneurs.filter(
       (row) =>
-        filter === 'tous' || (filter === 'critiques' ? row.niveau === 'critical' : row.niveau !== 'normal'),
+        (!country || (row.paysDestination || 'À confirmer') === country) &&
+        (filter === 'tous' || (filter === 'critiques' ? row.niveau === 'critical' : row.niveau !== 'normal')),
     ) ?? [];
   const download = async () => {
     setExporting(true);
@@ -99,7 +103,8 @@ export function CurrentPiaStockPanel({
       className="ops-button ops-button-primary"
       type="button"
       onClick={download}
-      disabled={exporting || query.isFetching || !stock || query.isError}
+      disabled={exporting || query.isFetching || !stock || query.isError || !!country}
+      title={country ? 'Retirez le filtre pays avant d’exporter le stock.' : undefined}
     >
       <DownloadSimple size={17} />
       {exporting ? 'Export en cours…' : 'Exporter le stock filtré'}
@@ -111,7 +116,11 @@ export function CurrentPiaStockPanel({
       className="ops-select"
       value={terminal}
       disabled={exporting}
-      onChange={(e) => onTerminalChange(e.target.value as Terminal)}
+      onChange={(e) => {
+        setChecked([]);
+        setCountry('');
+        onTerminalChange(e.target.value as Terminal);
+      }}
     >
       <option value="TOUS">Tous les terminaux</option>
       <option value="LCT">LCT</option>
@@ -158,15 +167,49 @@ export function CurrentPiaStockPanel({
               className="ops-select"
               aria-label="Filtrer le stock actuel"
               value={filter}
-              onChange={(event) => setFilter(event.target.value)}
+              onChange={(event) => {
+                setChecked([]);
+                setFilter(event.target.value);
+              }}
               disabled={exporting}
             >
               <option value="tous">Tous les présents</option>
               <option value="alertes">En alerte, critiques inclus</option>
               <option value="critiques">Critiques uniquement</option>
             </select>
+            {standalone && canExit && (
+              <select
+                className="ops-select"
+                aria-label="Destination des conteneurs à sélectionner"
+                value={country}
+                disabled={exporting}
+                onChange={(event) => {
+                  setChecked([]);
+                  setCountry(event.target.value);
+                }}
+              >
+                <option value="">Toutes les destinations</option>
+                {[
+                  ...new Set([
+                    ...(stock?.conteneurs ?? []).map((row) => row.paysDestination || 'À confirmer'),
+                    ...(country ? [country] : []),
+                  ]),
+                ]
+                  .sort()
+                  .map((name) => (
+                    <option key={name} value={name}>
+                      {name}
+                    </option>
+                  ))}
+              </select>
+            )}
             {!standalone && exportButton}
           </div>
+          {country && (
+            <small className="manifest-count-note">
+              Filtre de sélection uniquement. Retirez le filtre pays pour exporter le stock.
+            </small>
+          )}
           {query.isLoading ? (
             <OpsState icon={Clock} title="Chargement du stock actuel" />
           ) : query.isError || !stock ? (
@@ -189,6 +232,9 @@ export function CurrentPiaStockPanel({
                   d’alerte.
                 </p>
               )}
+              {standalone && canExit && (
+                <OperationBatch action="SORTIE_PIA" rows={rows} checked={checked} onChange={setChecked} />
+              )}
               {rows.length ? (
                 <div className="ops-table-wrap stock-list">
                   <table className="ops-table queue-list">
@@ -206,19 +252,30 @@ export function CurrentPiaStockPanel({
                       {rows.map((row) => (
                         <tr key={row.id} className={standalone && row === selected ? 'selected' : ''}>
                           <td>
-                            {standalone ? (
-                              <QueueReference
-                                id={row.id}
-                                number={row.numeroConteneur || row.numeroBL}
-                                selected={row === selected}
-                                onSelect={select}
-                              />
-                            ) : (
-                              <Link className="ops-mono" to={`/conteneurs/${row.id}`}>
-                                {row.numeroConteneur ?? 'Ouvrir la fiche'}
-                              </Link>
-                            )}
+                            <div className="batch-reference">
+                              {standalone && canExit && (
+                                <BatchCheckbox
+                                  action="SORTIE_PIA"
+                                  row={row}
+                                  checked={checked}
+                                  onChange={setChecked}
+                                />
+                              )}
+                              {standalone ? (
+                                <QueueReference
+                                  id={row.id}
+                                  number={row.numeroConteneur || row.numeroBL}
+                                  selected={row === selected}
+                                  onSelect={select}
+                                />
+                              ) : (
+                                <Link className="ops-mono" to={`/conteneurs/${row.id}`}>
+                                  {row.numeroConteneur ?? 'Ouvrir la fiche'}
+                                </Link>
+                              )}
+                            </div>
                             <small>{row.numeroBL}</small>
+                            {standalone && <small>{row.paysDestination || 'À confirmer'}</small>}
                           </td>
                           <td data-label="Terminal">{terminalLabel(row.terminalAffecte)}</td>
                           <td data-label="Entrée PIA (UTC)">{queueTime(row.dateEntreePia)}</td>

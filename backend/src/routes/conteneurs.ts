@@ -2,7 +2,7 @@ import { Router, Request, Response } from 'express';
 import { readSettings } from '../services/operational-settings';
 import { activeDestinationCountries, configuredDestination } from '../services/destination-countries';
 import { operationError } from '../services/operation-validation';
-import { exitBatchSchema, ExitConflict, recordTerminalExits } from '../services/terminal-exits';
+import { exitBatchSchema, piaBatchSchema, BatchConflict, recordBatch } from '../services/operation-batch';
 import { z } from 'zod';
 import { prisma } from '../lib/prisma';
 import { authenticate, requireRole, AuthRequest } from '../middleware/auth';
@@ -300,32 +300,39 @@ router.delete('/:id', authenticate, requireRole('LOGISTICIEN'), async (req: Auth
   }
 });
 
-router.post('/sorties-terminal', authenticate, requireRole('LOGISTICIEN', 'CONTROLEUR_LCT', 'CONTROLEUR_TOGO'), async (req: AuthRequest, res: Response) => {
-  const parsed = exitBatchSchema.safeParse(req.body);
-  if (!parsed.success) {
-    res.status(400).json({ error: 'Sélection invalide : choisissez 1 à 100 conteneurs distincts, un terminal et une date valide.' });
-    return;
-  }
-  const { terminal, rows } = parsed.data;
-  const required = checkpointTypeForRole(req.user!.role);
-  if (required && required !== 'TERMINAL_' + terminal) {
-    res.status(403).json({ error: 'Terminal non autorisé pour ce poste.' });
-    return;
-  }
-  try {
-    const notifications = await recordTerminalExits(parsed.data, req.user!.id);
-    publishNotifications(notifications);
-    publishOperationChange(req.user!.id, { statut: 'SORTI_TERMINAL', count: rows.length });
-    res.status(201).json({ count: rows.length });
-  } catch (err) {
-    if (err instanceof ExitConflict) {
-      res.status(409).json({ error: err.message + ' Aucune sortie du lot enregistrée.' });
+router.post('/sorties-terminal', authenticate, requireRole('LOGISTICIEN', 'CONTROLEUR_LCT', 'CONTROLEUR_TOGO'), batchHandler(exitBatchSchema));
+router.post('/operations-pia', authenticate, requireRole('LOGISTICIEN', 'AGENT_PIA'), batchHandler(piaBatchSchema));
+
+function batchHandler(schema: typeof exitBatchSchema | typeof piaBatchSchema) {
+  return async (req: AuthRequest, res: Response) => {
+    const parsed = schema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: 'Vérifiez la sélection (1 à 100 conteneurs distincts), la date et les champs obligatoires.' });
       return;
     }
-    console.error('Erreur sortie groupée :', err);
-    res.status(500).json({ error: 'Vérifiez la file avant de réessayer.' });
-  }
-});
+    const { rows } = parsed.data;
+    const type = 'terminal' in parsed.data ? 'TERMINAL_' + parsed.data.terminal : 'PIA';
+    const required = checkpointTypeForRole(req.user!.role);
+    if (required && required !== type) {
+      res.status(403).json({ error: 'Terminal non autorisé pour ce poste.' });
+      return;
+    }
+    try {
+      const notifications = await recordBatch(parsed.data, req.user!.id);
+      publishNotifications(notifications);
+      const statut = 'terminal' in parsed.data ? 'SORTI_TERMINAL' : parsed.data.action === 'ENTREE_PIA' ? 'ENTRE_PIA' : 'SORTI_PIA';
+      publishOperationChange(req.user!.id, { statut, count: rows.length });
+      res.status(201).json({ count: rows.length });
+    } catch (err) {
+      if (err instanceof BatchConflict) {
+        res.status(409).json({ error: err.message + ' Aucune opération du lot enregistrée.' });
+        return;
+      }
+      console.error('Erreur opération groupée :', err);
+      res.status(500).json({ error: 'Vérifiez la file avant de réessayer.' });
+    }
+  };
+}
 
 // POST /api/conteneurs/:id/checkpoints - Ajouter un checkpoint (logisticiens)
 router.post('/:id/checkpoints', authenticate, requireRole('LOGISTICIEN', 'CONTROLEUR_LCT', 'CONTROLEUR_TOGO', 'AGENT_PIA'), async (req: AuthRequest, res: Response): Promise<void> => {

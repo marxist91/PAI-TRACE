@@ -72,7 +72,7 @@ async function setup(t, role, width) {
     critiques: 0,
     seuils: { warningAfterHours: 72, criticalAfterHours: 120 },
     repartition: [],
-    conteneurs: [{ ...containers[2], niveau: 'normal', heuresSejour: 0 }],
+    conteneurs: [{ ...containers[2], paysDestination: 'MALI', niveau: 'normal', heuresSejour: 0 }],
   };
   const expiry = Buffer.from(JSON.stringify({ exp: instant.getTime() / 1000 + 3600 })).toString('base64');
   const routes = {
@@ -91,6 +91,15 @@ async function setup(t, role, width) {
     'GET /api/conteneurs/1': { conteneur: containers[0] },
     'GET /api/conteneurs/2': { conteneur: containers[1] },
     'POST /api/conteneurs/sorties-terminal': { count: 1 },
+    'POST /api/conteneurs/operations-pia': { count: 1 },
+    'GET /api/operations/pia': {
+      stats: { ...stats, attendus: 2, attendusLct: 1, attendusTogo: 1, sejourMoyenHeures: 1 },
+      conteneurs: [
+        ...containers.slice(0, 2).map((row, i) => ({ ...row, statut: 'SORTI_TERMINAL', dateSortieTerminal: now, terminalAffecte: i ? 'TOGO' : 'LCT' })),
+        ...stock.conteneurs,
+        { ...containers[2], id: 4, numeroConteneur: 'DEJA-SORTI', dateSortiePia: now, statut: 'SORTI_PIA' },
+      ],
+    },
     'GET /api/conteneurs/3': { conteneur: containers[2] },
     'GET /api/mouvements': { mouvements: [], total: 0, stats: [] },
     'GET /api/operations/attendus': { conteneurs: [] },
@@ -181,6 +190,45 @@ async function checkProfile(page, role, mobile) {
   } else if (role === 'AGENT_PIA') {
     await q('.ops-metric[href="/sejours"]').click();
     await q('.stock-list tbody tr').waitFor();
+    await page.getByRole('link', { name: 'Entrées et sorties PIA' }).click();
+    await page.getByRole('button', { name: 'Tout sélectionner (2)' }).click();
+    assert.equal(await q('.batch-reference input:checked').count(), 2);
+    await page.getByLabel('Terminal d’origine').selectOption('TOGO');
+    assert.equal(await q('.batch-reference input:checked').count(), 0);
+    await q('.batch-reference input').check();
+    await page.getByRole('button', { name: 'Entrée groupée · 1' }).click();
+    const entry = page.getByRole('dialog', { name: 'Entrée groupée · PIA' });
+    await entry.waitFor();
+    assert.equal(await entry.locator('select').count(), 0);
+    const entered = page.waitForRequest('**/api/conteneurs/operations-pia');
+    await entry.getByText('Confirmer l’entrée (1)').click();
+    const arrival = (await entered).postDataJSON();
+    assert.equal(arrival.action, 'ENTREE_PIA');
+    assert.deepEqual(arrival.rows.map(row => row.id), [2]);
+    assert.ok(!('paysDestination' in arrival));
+    await entry.waitFor({ state: 'hidden' });
+    await page.getByRole('tab', { name: /Entrés à la PIA/ }).click();
+    assert.equal(await q('.batch-reference input').count(), 1);
+    await page.getByRole('tab', { name: /Sortis de la PIA/ }).click();
+    assert.equal(await q('.batch-reference input').count(), 0);
+    await page.getByRole('link', { name: 'En séjour · Sortie groupée' }).click();
+    await page.getByRole('button', { name: 'Tout sélectionner (1)' }).click();
+    await page.getByRole('button', { name: 'Sortie groupée · 1' }).click();
+    const departure = page.getByRole('dialog', { name: 'Sortie groupée · PIA' });
+    const confirm = departure.getByRole('button', { name: 'Confirmer la sortie (1)' });
+    assert.ok(await confirm.isDisabled());
+    await departure.getByLabel('Pays de destination commun').selectOption('Niger');
+    await departure.getByRole('alert').waitFor();
+    assert.ok(await confirm.isDisabled());
+    await departure.getByLabel('Pays de destination commun').selectOption('Mali');
+    await checkWidth(page);
+    const exited = page.waitForRequest('**/api/conteneurs/operations-pia');
+    await confirm.click();
+    const leaving = (await exited).postDataJSON();
+    assert.equal(leaving.action, 'SORTIE_PIA');
+    assert.equal(leaving.paysDestination, 'Mali');
+    assert.deepEqual(leaving.rows.map(row => row.id), [3]);
+    await departure.waitFor({ state: 'hidden' });
     await checkWidth(page);
     await q('.stock-list').getByRole('link', { name: 'Enregistrer la sortie' }).click();
     await q('#checkpointCountry option[value="Mali"]').waitFor({ state: 'attached' });

@@ -10,8 +10,8 @@ import {
 } from '@phosphor-icons/react';
 import { QueueCard, QueueReference, queueTime, terminalLabel } from '../components/QueueCard';
 import { useAuth } from '../contexts/AuthContext';
-import { batchLimit, TerminalExitBatch } from '../components/TerminalExitBatch';
-import { conteneurService, type Conteneur } from '../services/api';
+import { OperationBatch, BatchCheckbox, type BatchRow } from '../components/OperationBatch';
+import { conteneurService } from '../services/api';
 import { OpsHeader, OpsMetricStrip, OpsPage, OpsPanel, OpsState } from '../components/OperationsUI';
 import {
   isPendingTerminal,
@@ -34,7 +34,7 @@ export default function TerminalQueuePage() {
   const [imports, setImports] = useState<QueueAge | 'tous'>(
     initial && Object.hasOwn(manifestLabels, initial) ? (initial as QueueAge) : 'tous',
   );
-  const [checked, setChecked] = useState<Conteneur[]>([]);
+  const [checked, setChecked] = useState<BatchRow[]>([]);
   const filter = (action: () => void) => {
     setChecked([]);
     action();
@@ -222,7 +222,12 @@ export default function TerminalQueuePage() {
                     <ArrowCounterClockwise size={19} />
                   </button>
                 </div>
-                <TerminalExitBatch rows={rows} checked={checked} onChange={setChecked} />
+                <OperationBatch
+                  action="SORTIE_TERMINAL"
+                  rows={rows}
+                  checked={checked}
+                  onChange={setChecked}
+                />
                 {!rows.length ? (
                   <OpsState icon={ShippingContainer} title="Aucun conteneur pour ces filtres" />
                 ) : (
@@ -241,27 +246,15 @@ export default function TerminalQueuePage() {
                       <tbody>
                         {rows.map((row) => {
                           const cohort = terminalQueueAge(row, date);
-                          const marked = checked.some((item) => item.id === row.id);
-                          const disabled =
-                            !row.terminalAffecte ||
-                            checked.length >= batchLimit ||
-                            (checked.length > 0 && checked[0].terminalAffecte !== row.terminalAffecte);
                           return (
                             <tr key={row.id} className={row === selected ? 'selected' : ''}>
                               <td>
                                 <div className="batch-reference">
-                                  <input
-                                    type="checkbox"
-                                    checked={marked}
-                                    disabled={!marked && disabled}
-                                    aria-label={'Sélectionner ' + (row.numeroConteneur || row.numeroBL)}
-                                    onChange={() =>
-                                      setChecked(
-                                        marked
-                                          ? checked.filter((item) => item.id !== row.id)
-                                          : [...checked, row],
-                                      )
-                                    }
+                                  <BatchCheckbox
+                                    action="SORTIE_TERMINAL"
+                                    row={row}
+                                    checked={checked}
+                                    onChange={setChecked}
                                   />
                                   <QueueReference
                                     id={row.id}

@@ -101,6 +101,54 @@ async function main() {
       assert.equal(await prisma.notification.count({ where: { conteneurId: { in: ids }, userId: actors[2]!.id } }), 100);
       assert.equal(await prisma.notification.count({ where: { conteneurId: { in: ids }, userId: actors[1]!.id } }), 0);
       console.log('OK sorties groupées : 100 unités, concurrence, dates, périmètres, compteurs et traçabilité.');
+      const pia = (data: object, token = piaToken) => request(app).post('/api/conteneurs/operations-pia')
+        .set('Authorization', 'Bearer ' + token).send(data);
+      const getPia = (path: string) => request(app).get('/api/operations/' + path).set('Authorization', 'Bearer ' + piaToken);
+      const versions = (rows: { id: number; updatedAt: string }[]) =>
+        rows.filter(row => ids.includes(row.id)).map(({ id, updatedAt }) => ({ id, updatedAt }));
+      const arrivals = versions((await getPia('pia')).body.conteneurs);
+      assert.equal(arrivals.length, 100);
+      const entry = { action: 'ENTREE_PIA', rows: arrivals, date: now.toISOString() };
+      assert.equal((await pia(entry, lctToken)).status, 403);
+      assert.equal((await pia({ ...entry, rows: [arrivals[0], arrivals[0]] })).status, 400);
+      assert.equal((await pia({ ...entry, rows: [...arrivals, foreign] })).status, 400);
+      assert.equal((await pia({ ...entry, rows: [arrivals[0], foreign] })).status, 409);
+      assert.equal((await pia({ ...entry, date: earlier.toISOString() })).status, 409);
+      assert.equal((await pia({ ...entry, date: new Date(Date.now() + 60000).toISOString() })).status, 409);
+      assert.equal((await pia({ ...entry, action: 'SORTIE_PIA', paysDestination: 'Mali' })).status, 409);
+      assert.equal((await getPia('stock-actuel')).body.stock.total, 0);
+      const entries = await Promise.all([pia(entry), pia(entry)]);
+      assert.deepEqual(entries.map(r => r.status).sort(), [201, 409]);
+      assert.equal(entries.find(r => r.status === 201)!.body.count, 100);
+      const stock = (await getPia('stock-actuel')).body.stock;
+      assert.equal(stock.total, 100);
+      const departures = versions(stock.conteneurs);
+      const leaving = { action: 'SORTIE_PIA', rows: departures, date: new Date().toISOString() };
+      assert.equal((await pia(leaving)).status, 400);
+      assert.equal((await pia({ ...leaving, paysDestination: 'Togo' })).status, 409);
+      const validExit = { ...leaving, paysDestination: 'MALI' };
+      assert.equal((await pia(validExit, lctToken)).status, 403);
+      assert.equal((await pia({ ...validExit, date: earlier.toISOString() })).status, 409);
+      await prisma.conteneur.update({ where: { id: ids[0] }, data: { paysDestination: 'Niger' } });
+      assert.equal((await pia(validExit)).status, 409);
+      const refresh = async () => versions((await getPia('stock-actuel')).body.stock.conteneurs);
+      assert.equal((await pia({ ...validExit, rows: await refresh() })).status, 409);
+      assert.equal((await getPia('stock-actuel')).body.stock.total, 100);
+      await prisma.conteneur.update({ where: { id: ids[0] }, data: { paysDestination: 'Mali' } });
+      const confirmed = { ...validExit, rows: await refresh() };
+      const exits = await Promise.all([pia(confirmed), pia(confirmed)]);
+      assert.deepEqual(exits.map(r => r.status).sort(), [201, 409]);
+      assert.equal(exits.find(r => r.status === 201)!.body.count, 100);
+      assert.equal((await getPia('stock-actuel')).body.stock.total, 0);
+      assert.equal(await prisma.conteneur.count({ where: { id: { in: ids }, statut: 'SORTI_PIA', paysDestination: 'Mali' } }), 100);
+      assert.equal(await prisma.mouvement.count({ where: { conteneurId: { in: ids }, userId: actors[2]!.id } }), 200);
+      assert.equal(await prisma.checkpoint.count({ where: { conteneurId: { in: ids }, type: 'PIA' } }), 200);
+      for (const type of ['ARRIVEE_PIA', 'SORTIE_PIA']) {
+        const where = { conteneurId: { in: ids }, type };
+        assert.equal(await prisma.notification.count({ where: { ...where, userId: actors[0]!.id } }), 100);
+        assert.equal(await prisma.notification.count({ where: { ...where, userId: actors[1]!.id } }), 0);
+      }
+      console.log('OK PIA : 100 entrées puis 100 sorties, stock, droits, concurrence, destinations et notifications.');
     }
     console.log('OK vues opérationnelles : manifeste associé, stock sans sortis, statistiques PIA, isolation LCT/Togo et filtre forcé sans fuite.');
     if (process.env.PREVIEW_OPERATIONAL_VIEWS === '1') {

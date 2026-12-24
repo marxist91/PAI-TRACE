@@ -137,7 +137,7 @@ router.get(['/stock-actuel', '/stock-actuel.xlsx'], authenticate, async (req: Au
   const [rows, settings] = await Promise.all([
     prisma.conteneur.findMany({
       where: { AND: [selection.where, { dateEntreePia: { lt: now }, OR: [{ dateSortiePia: null }, { dateSortiePia: { gte: now } }] }] },
-      select: { id: true, numeroConteneur: true, numeroBL: true, terminalAffecte: true, paysDestination: true, dateEntreePia: true, dateSortiePia: true },
+      select: { id: true, updatedAt: true, statut: true, numeroConteneur: true, numeroBL: true, terminalAffecte: true, paysDestination: true, dateEntreePia: true, dateSortiePia: true },
     }),
     readSettings(),
   ]);
