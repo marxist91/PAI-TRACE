@@ -68,3 +68,5 @@ jobs:
       - run: npm audit --audit-level=moderate
       - run: npm run build
       - run: npm run test:bundle
+      - name: Recette Ocre — cinq profils sur ordinateur et mobile
+        run: npm run test:ui

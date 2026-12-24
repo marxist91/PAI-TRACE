@@ -1,0 +1,225 @@
+import assert from 'node:assert/strict';
+import { after, before, test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { chromium } from 'playwright-core';
+
+const origin = 'http://127.0.0.1:4312';
+const dist = new URL('../dist/', import.meta.url);
+let browser;
+before(async () => {
+  browser = await chromium.launch({ channel: 'chrome' });
+});
+after(async () => browser?.close());
+
+// Une session et des données fictives par scénario, sans serveur ni compte réel.
+async function setup(t, role, width) {
+  const context = await browser.newContext({
+    viewport: { width, height: 850 },
+    locale: 'fr-FR',
+    timezoneId: 'UTC',
+    serviceWorkers: 'block',
+  });
+  t.after(() => context.close());
+  const page = await context.newPage();
+  page.setDefaultTimeout(6000);
+  const errors = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  await page.routeWebSocket(/.*/, (socket) => socket.close());
+
+  const instant = new Date('2026-09-24T12:00:00Z');
+  await page.clock.setFixedTime(instant);
+  const now = instant.toISOString();
+  const previous = new Date(instant.getTime() - 86400000).toISOString();
+  const terminal = role === 'CONTROLEUR_TOGO' ? 'TOGO' : 'LCT';
+  const containers = [previous, now, previous].map((createdAt, i) => ({
+    id: i + 1,
+    numeroConteneur: 'TEST000000' + i,
+    numeroBL: 'BL-' + i,
+    atp: 'ATP-TEST',
+    terminalAffecte: terminal,
+    createdAt,
+    updatedAt: now,
+    dateDebarquement: createdAt,
+    statut: i === 2 ? 'ENTRE_PIA' : 'VU_A_QUAI',
+    dateEntreePia: i === 2 ? now : null,
+    dateSortieTerminal: i === 2 ? previous : null,
+    checkpoints: [],
+    mouvements: [],
+  }));
+  const stats = {
+    arreteAu: now,
+    attendus: 0,
+    vusAQuai: 1,
+    sortiesTerminal: 0,
+    entreesPia: 1,
+    sortiesPia: 0,
+    enSejour: 1,
+    attendusLct: 0,
+    attendusTogo: 0,
+    sortiesLct: 0,
+    sortiesTogo: 0,
+    daily: [],
+    byTerminal: [],
+    byDestination: [],
+    sejoursParDuree: [],
+  };
+  const stock = {
+    arreteAu: now,
+    total: 1,
+    sansAlerte: 1,
+    alertes: 0,
+    critiques: 0,
+    seuils: { warningAfterHours: 72, criticalAfterHours: 120 },
+    repartition: [],
+    conteneurs: [{ ...containers[2], niveau: 'normal', heuresSejour: 0 }],
+  };
+  const expiry = Buffer.from(JSON.stringify({ exp: instant.getTime() / 1000 + 3600 })).toString('base64');
+  const routes = {
+    'POST /api/auth/login': {
+      user: { id: 1, prenom: 'Agent', nom: 'Test', role },
+      accessToken: 'test',
+      refreshToken: 'test.' + expiry + '.test',
+    },
+    'POST /api/auth/logout': {},
+    'GET /api/notifications': { notifications: [], unreadCount: 0 },
+    'GET /api/conteneurs': { conteneurs: containers },
+    'GET /api/conteneurs/3': { conteneur: containers[2] },
+    'GET /api/mouvements': { mouvements: [], total: 0, stats: [] },
+    'GET /api/operations/attendus': { conteneurs: [] },
+    'GET /api/operations/stats': { stats },
+    'GET /api/operations/stock-actuel': { stock },
+    'GET /api/settings/destination-countries': { countries: ['Mali', 'Niger'] },
+  };
+  await context.route('**/*', async (route) => {
+    const request = route.request();
+    const url = new URL(request.url());
+    const key = request.method() + ' ' + url.pathname;
+    if (url.origin === origin) {
+      if (Object.hasOwn(routes, key)) return route.fulfill({ json: routes[key] });
+      const file = url.pathname === '/login' ? 'index.html' : url.pathname.slice(1);
+      if (/^(index\.html|assets\/[\w.-]+|[\w-]+\.(jpg|svg))$/.test(file)) {
+        try {
+          return await route.fulfill({ path: fileURLToPath(new URL(file, dist)) });
+        } catch (error) {
+          errors.push(error.message);
+        }
+      }
+    }
+    errors.push('Requête inattendue : ' + key);
+    return route.abort();
+  });
+  await page.goto(origin + '/login');
+  return { page, errors };
+}
+
+async function checkWidth(page) {
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+  assert.ok(overflow <= 0, page.url() + ' : débordement horizontal de ' + overflow + ' px');
+}
+
+async function checkProfile(page, role, mobile) {
+  const q = (selector) => page.locator(selector);
+  const email = page.getByLabel('Adresse e-mail');
+  const password = page.getByLabel('Mot de passe', { exact: true });
+  assert.equal(await email.inputValue(), '');
+  assert.equal(await password.inputValue(), '');
+  assert.equal(await page.getByRole('checkbox').isChecked(), false);
+  await checkWidth(page);
+  await email.fill('agent@example.invalid');
+  await password.fill('recette-uniquement');
+  await page.getByRole('button', { name: 'Afficher le mot de passe' }).click();
+  assert.equal(await password.getAttribute('type'), 'text');
+  await page.getByRole('button', { name: 'Se connecter' }).click();
+  const home = role === 'ADMIN' || role === 'LOGISTICIEN';
+  if (role === 'AGENT_PIA') {
+    // Aucun conteneur en route dans ce jeu de données, mais un séjour en cours.
+    await page.getByText('Aucune entrée à valider', { exact: true }).waitFor();
+    assert.equal(await q('.ops-metric[href="/sejours"] strong').innerText(), '1');
+  } else {
+    await q(home ? '.metrics' : '.operational-dashboard-grid .queue-list').waitFor();
+  }
+  await checkWidth(page);
+
+  const menu = async () => {
+    if (mobile) await page.getByRole('button', { name: 'Ouvrir le menu' }).click();
+    await page.getByRole('navigation').waitFor();
+  };
+  await menu();
+  for (const path of ['/utilisateurs', '/parametres']) {
+    assert.equal(await q('nav a[href="' + path + '"]').count(), role === 'ADMIN' ? 1 : 0);
+  }
+  if (mobile) {
+    await page.keyboard.press('Escape');
+    await q('#drawer').waitFor({ state: 'hidden' });
+  }
+  const switchTheme = (name) => page.getByRole('button', { name: 'Passer au thème ' + name }).click();
+  await switchTheme('sombre');
+  await q('html[data-theme="dark"]').waitFor();
+  await switchTheme('clair');
+  await page.getByRole('button', { name: /Consulter les notifications/ }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Fermer', exact: true }).click();
+
+  if (home) {
+    assert.equal(await q('.metrics .m').count(), 5);
+    const weekly = page.waitForResponse((response) => {
+      const url = new URL(response.url());
+      return url.pathname === '/api/operations/stats' && url.searchParams.get('periode') === 'semaine';
+    });
+    await page.getByLabel('Période', { exact: true }).selectOption('semaine');
+    await weekly;
+    await q('.metrics').waitFor();
+    await q('.sit a[href="/sejours"]').click();
+    await q('.stock-list tbody tr').waitFor();
+  } else if (role === 'AGENT_PIA') {
+    await q('.ops-metric[href="/sejours"]').click();
+    await q('.stock-list tbody tr').waitFor();
+    await checkWidth(page);
+    await q('.stock-list').getByRole('link', { name: 'Enregistrer la sortie' }).click();
+    await q('#checkpointCountry option[value="Mali"]').waitFor({ state: 'attached' });
+    assert.equal(await q('#checkpointStatus').inputValue(), 'SORTIE PIA');
+    assert.equal(await q('#checkpointCountry').inputValue(), '');
+    await q('#operation button[type="submit"]').click();
+    assert.ok(await q('#checkpointCountry:invalid').count());
+    await q('#checkpointCountry').selectOption('Mali');
+    assert.equal(await q('#checkpointCountry').inputValue(), 'Mali');
+  } else {
+    await q('.ops-metric[href="/file-terminal"]').click();
+    // La file du tableau de bord reste brièvement visible pendant le chargement.
+    const rows = q('.queue-layout .queue-list tbody tr');
+    await rows.nth(1).waitFor();
+    assert.equal(await rows.count(), 2);
+    for (const [name, number] of [
+      ['Antérieurs', 'TEST0000000'],
+      ['Du jour', 'TEST0000001'],
+    ]) {
+      await page.getByRole('button', { name: new RegExp(name) }).click();
+      assert.equal(await rows.count(), 1);
+      assert.ok((await rows.innerText()).includes(number));
+    }
+    await checkWidth(page);
+    await menu();
+    await page.getByRole('navigation').getByRole('link', { name: 'Statistiques' }).click();
+    assert.equal(await q('#stats-terminal').inputValue(), role === 'CONTROLEUR_LCT' ? 'LCT' : 'TOGO');
+    assert.ok(await q('#stats-terminal').isDisabled());
+    await q('.ops-metric-strip').first().waitFor();
+  }
+  await checkWidth(page);
+  await menu();
+  await page.getByRole('button', { name: 'Déconnexion' }).click();
+  await email.waitFor();
+  assert.equal(await email.inputValue(), '');
+  assert.equal(await password.inputValue(), '');
+}
+
+for (const role of ['ADMIN', 'LOGISTICIEN', 'CONTROLEUR_LCT', 'CONTROLEUR_TOGO', 'AGENT_PIA']) {
+  for (const width of [1440, 390]) {
+    test(role + ' · ' + width + ' px', async (t) => {
+      const { page, errors } = await setup(t, role, width);
+      try {
+        await checkProfile(page, role, width === 390);
+      } finally {
+        assert.deepEqual(errors, []);
+      }
+    });
+  }
+}

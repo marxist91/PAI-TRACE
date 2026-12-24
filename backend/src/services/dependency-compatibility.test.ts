@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { Readable } from 'node:stream';
 import test from 'node:test';
 import ExcelJS from 'exceljs';
 import express, { type ErrorRequestHandler } from 'express';
@@ -18,6 +19,20 @@ test('ExcelJS reste compatible avec uuid corrigé : règles étendues et relectu
   const restored = new ExcelJS.Workbook();
   await restored.xlsx.load(buffer);
   assert.equal(restored.getWorksheet('Compatibilité')?.getCell('A1').value, 12);
+});
+
+test('ExcelJS : unzipper relit en flux les feuilles et chaînes partagées du classeur', async () => {
+  const workbook = new ExcelJS.Workbook();
+  for (const name of ['Entrées', 'Sorties']) {
+    workbook.addWorksheet(name).addRow(['PIA', name]);
+  }
+  const input = Readable.from([await workbook.xlsx.writeBuffer()]);
+  const reader = new ExcelJS.stream.xlsx.WorkbookReader(input, { sharedStrings: 'cache' });
+  const rows: string[][] = [];
+  for await (const sheet of reader) {
+    for await (const row of sheet) rows.push([row.getCell(1).text, row.getCell(2).text]);
+  }
+  assert.deepEqual(rows, [['PIA', 'Entrées'], ['PIA', 'Sorties']]);
 });
 
 test('Multer corrigé : upload mémoire accepté et dépassement de taille refusé', async () => {
