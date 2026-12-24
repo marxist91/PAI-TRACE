@@ -17,7 +17,7 @@ import { useAuth } from '../contexts/AuthContext';
 import { conteneurService, mouvementService, operationService, type Role } from '../services/api';
 import { OpsHeader, OpsMetricStrip, OpsPage, OpsPanel, OpsState } from '../components/OperationsUI';
 import { StatusChip } from '../components/StatusChip';
-import { isPendingTerminal } from '../utils/terminal-queue';
+import { isPendingTerminal, manifestAge, manifestLabels } from '../utils/terminal-queue';
 
 type OperationalRole = Extract<Role, 'CONTROLEUR_LCT' | 'CONTROLEUR_TOGO' | 'AGENT_PIA'>;
 
@@ -70,6 +70,7 @@ export default function OperationalDashboardPage() {
   const containersQuery = useQuery({
     queryKey: ['conteneurs', 'operational-home', role],
     queryFn: () => conteneurService.getAll(),
+    refetchInterval: 60_000,
   });
   const movementsQuery = useQuery({
     queryKey: ['mouvements', 'operational-home', role],
@@ -100,6 +101,7 @@ export default function OperationalDashboardPage() {
       return left.statut === 'SORTI_TERMINAL' ? -1 : 1;
     });
   const isTerminal = role === 'CONTROLEUR_LCT' || role === 'CONTROLEUR_TOGO';
+  const today = new Date().toISOString().slice(0, 10);
   const metricItems = isTerminal
     ? [
         { label: 'Restant à sortir', value: active.length, icon: ShippingContainer, to: '/file-terminal' },
@@ -198,52 +200,80 @@ export default function OperationalDashboardPage() {
               }
             />
           ) : (
-            <div className="ops-table-wrap">
-              <table className="ops-table queue-list">
-                <thead>
-                  <tr>
-                    <th>Conteneur / B/L</th>
-                    <th>ATP</th>
-                    <th>Terminal</th>
-                    <th>Statut</th>
-                    <th>Action</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {active.slice(0, 8).map((item) => {
-                    const isExpectedAtPia = role === 'AGENT_PIA' && item.statut === 'SORTI_TERMINAL';
-                    return (
-                      <tr key={item.id}>
-                        <td>
-                          <Link className="ops-mono" to={`/conteneurs/${item.id}`}>
-                            {item.numeroConteneur || item.numeroBL}
-                          </Link>
-                          <small>{item.numeroBL}</small>
-                        </td>
-                        <td data-label="ATP">{item.atp || 'Non renseigné'}</td>
-                        <td data-label="Terminal">
-                          {item.terminalAffecte === 'TOGO' ? 'Togo Terminal' : 'LCT'}
-                        </td>
-                        <td>
-                          {isExpectedAtPia ? (
-                            <span className="status-chip status-warning">
-                              <Clock size={13} /> Attendu à la PIA
-                            </span>
-                          ) : (
-                            <StatusChip statut={item.statut} />
-                          )}
-                        </td>
-                        <td>
-                          <Link className="ops-button ops-button-primary" to={`/conteneurs/${item.id}`}>
-                            {isExpectedAtPia ? 'Enregistrer l’entrée' : 'Traiter'} <ArrowRight size={13} />
-                          </Link>
-                        </td>
-                      </tr>
+            <>
+              {isTerminal && (
+                <div className="ops-inline-actions">
+                  {(['nouveaux', 'anciens', 'inconnus'] as const).map((group) => {
+                    const count = active.filter((row) => manifestAge(row, today) === group).length;
+                    return group === 'inconnus' && !count ? null : (
+                      <Link className="ops-button" key={group} to={`/file-terminal?import=${group}`}>
+                        {manifestLabels[group]} · {count}
+                      </Link>
                     );
                   })}
-                </tbody>
-              </table>
-            </div>
+                </div>
+              )}
+              <div className="ops-table-wrap">
+                <table className="ops-table queue-list">
+                  <thead>
+                    <tr>
+                      <th>Conteneur / B/L</th>
+                      <th>ATP</th>
+                      <th>Terminal</th>
+                      <th>Statut</th>
+                      <th>Action</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {active.slice(0, 8).map((item) => {
+                      const isExpectedAtPia = role === 'AGENT_PIA' && item.statut === 'SORTI_TERMINAL';
+                      return (
+                        <tr key={item.id}>
+                          <td>
+                            <Link className="ops-mono" to={`/conteneurs/${item.id}`}>
+                              {item.numeroConteneur || item.numeroBL}
+                            </Link>
+                            <small>{item.numeroBL}</small>
+                            {isTerminal && item.manifeste && (
+                              <small>
+                                #{item.manifeste.id} ·{' '}
+                                {manifestAge(item, today) === 'nouveaux'
+                                  ? 'Import du jour'
+                                  : 'Import du ' +
+                                    new Date(item.manifeste.importedAt).toLocaleDateString('fr-FR', {
+                                      timeZone: 'UTC',
+                                    })}
+                              </small>
+                            )}
+                          </td>
+                          <td data-label="ATP">{item.atp || 'Non renseigné'}</td>
+                          <td data-label="Terminal">
+                            {item.terminalAffecte === 'TOGO' ? 'Togo Terminal' : 'LCT'}
+                          </td>
+                          <td>
+                            {isExpectedAtPia ? (
+                              <span className="status-chip status-warning">
+                                <Clock size={13} /> Attendu à la PIA
+                              </span>
+                            ) : (
+                              <StatusChip statut={item.statut} />
+                            )}
+                          </td>
+                          <td>
+                            <Link
+                              className="ops-button ops-button-primary"
+                              to={`/conteneurs/${item.id}?action=traiter`}
+                            >
+                              {isExpectedAtPia ? 'Enregistrer l’entrée' : 'Traiter'} <ArrowRight size={13} />
+                            </Link>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </>
           )}
         </OpsPanel>
 

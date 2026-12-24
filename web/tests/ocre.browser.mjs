@@ -38,6 +38,7 @@ async function setup(t, role, width) {
     atp: 'ATP-TEST',
     terminalAffecte: terminal,
     createdAt,
+    manifeste: { id: i + 1, nomFichier: 'lot-' + i + '.xml', importedAt: createdAt },
     updatedAt: now,
     dateDebarquement: createdAt,
     statut: i === 2 ? 'ENTRE_PIA' : 'VU_A_QUAI',
@@ -83,6 +84,13 @@ async function setup(t, role, width) {
     'POST /api/auth/logout': {},
     'GET /api/notifications': { notifications: [], unreadCount: 0 },
     'GET /api/conteneurs': { conteneurs: containers },
+    'GET /api/manifestes': { manifestes: [
+      { ...containers[1].manifeste, lignesTotal: 2, lignesImportees: 2, lignesIgnorees: 0, restantASortir: 1 },
+      { ...containers[0].manifeste, lignesTotal: 1, lignesImportees: 1, lignesIgnorees: 0, restantASortir: 0 },
+    ] },
+    'GET /api/conteneurs/1': { conteneur: containers[0] },
+    'GET /api/conteneurs/2': { conteneur: containers[1] },
+    'POST /api/conteneurs/sorties-terminal': { count: 1 },
     'GET /api/conteneurs/3': { conteneur: containers[2] },
     'GET /api/mouvements': { mouvements: [], total: 0, stats: [] },
     'GET /api/operations/attendus': { conteneurs: [] },
@@ -183,11 +191,40 @@ async function checkProfile(page, role, mobile) {
     await q('#checkpointCountry').selectOption('Mali');
     assert.equal(await q('#checkpointCountry').inputValue(), 'Mali');
   } else {
-    await q('.ops-metric[href="/file-terminal"]').click();
+    assert.equal(await q('a[href="/file-terminal?import=nouveaux"]').innerText(), 'Imports du jour · 1');
+    await page.getByRole('link', { name: 'Importer mon manifeste' }).click();
+    await page.getByRole('link', { name: 'Traiter · 1' }).click();
+    await q('.queue-layout .queue-list tbody tr').waitFor();
+    assert.equal(await page.getByLabel('Manifeste associé').inputValue(), '2');
+    assert.equal(await q('.queue-layout .queue-list tbody tr').count(), 1);
+    await page.getByRole('button', { name: 'Réinitialiser les filtres' }).click();
     // La file du tableau de bord reste brièvement visible pendant le chargement.
     const rows = q('.queue-layout .queue-list tbody tr');
     await rows.nth(1).waitFor();
     assert.equal(await rows.count(), 2);
+    await page.getByRole('button', { name: 'Tout sélectionner (2)' }).click();
+    assert.equal(await rows.locator('input:checked').count(), 2);
+    const imports = page.getByLabel('Date d’import du manifeste');
+    await imports.selectOption('nouveaux');
+    assert.equal(await rows.count(), 1);
+    assert.equal(await rows.locator('input:checked').count(), 0);
+    await rows.getByRole('checkbox').check();
+    const review = page.getByRole('button', { name: 'Sortie groupée · 1' });
+    await review.click();
+    const dialog = page.getByRole('dialog', { name: /Sortie groupée/ });
+    assert.ok((await dialog.innerText()).includes('TEST0000001'));
+    assert.ok(!(await dialog.innerText()).includes('TEST0000000'));
+    await checkWidth(page);
+    await dialog.getByText('Annuler').click();
+    await review.click();
+    const submitted = page.waitForRequest('**/api/conteneurs/sorties-terminal');
+    await dialog.getByText('Confirmer la sortie (1)').click();
+    const payload = (await submitted).postDataJSON();
+    assert.equal(payload.terminal, role === 'CONTROLEUR_LCT' ? 'LCT' : 'TOGO');
+    assert.deepEqual(payload.rows.map(row => row.id), [2]);
+    assert.equal(payload.date, '2026-09-24T12:00:00.000Z');
+    await dialog.waitFor({ state: 'hidden' });
+    await imports.selectOption('tous');
     for (const [name, number] of [
       ['Antérieurs', 'TEST0000000'],
       ['Du jour', 'TEST0000001'],
@@ -197,6 +234,14 @@ async function checkProfile(page, role, mobile) {
       assert.ok((await rows.innerText()).includes(number));
     }
     await checkWidth(page);
+    await rows.getByRole('link', { name: 'Traiter', exact: true }).click();
+    await q('#checkpointStatus:focus').waitFor();
+    assert.equal(await q('#checkpointStatus').inputValue(), 'SORTIE TERMINAL');
+    await page.getByRole('button', { name: 'Annuler' }).click();
+    await page.getByRole('button', { name: 'Mettre à jour' }).click();
+    await q('#checkpointStatus:focus').waitFor();
+    const position = await q('#checkpointStatus').boundingBox();
+    assert.ok(position.y >= 0 && position.y + position.height <= 850);
     await menu();
     await page.getByRole('navigation').getByRole('link', { name: 'Statistiques' }).click();
     assert.equal(await q('#stats-terminal').inputValue(), role === 'CONTROLEUR_LCT' ? 'LCT' : 'TOGO');

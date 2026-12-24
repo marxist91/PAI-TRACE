@@ -63,6 +63,44 @@ async function main() {
       assert.equal((await exit()).status, 409);
       const remaining = await request(app).get('/api/operations/stock-actuel').set('Authorization', `Bearer ${piaToken}`);
       assert.equal(remaining.body.stock.total, 0);
+      const lctToken = generateAccessToken(verifyRefreshToken(await createRefreshToken(actors[0]!.id)));
+      const post = (payload: unknown, token = lctToken) => request(app).post('/api/conteneurs/sorties-terminal')
+        .set('Authorization', 'Bearer ' + token).send(payload as object);
+      const pending = await prisma.conteneur.createManyAndReturn({
+        data: Array.from({ length: 100 }, (_, i) => ({
+          numeroConteneur: 'LOT-' + i + run, numeroBL: 'BL-' + i,
+          consignataireId: company.id, clientId: actors[0]!.id, destination: 'MALI',
+          typeMarchandise: 'Test', statut: 'VU_A_QUAI' as const, terminalAffecte: 'LCT' as const,
+          manifesteId: batch.id, dateArrivee: earlier, dateDebarquement: i ? earlier : now,
+        })),
+        select: { id: true, updatedAt: true },
+      });
+      const ids = pending.map(row => row.id);
+      containers.push(...ids);
+      const count = async () => {
+        const result = await request(app).get('/api/manifestes').set('Authorization', 'Bearer ' + lctToken);
+        return result.body.manifestes.find((m: { id: number }) => m.id === batch.id).restantASortir;
+      };
+      assert.equal(await count(), 102);
+      const payload = { terminal: 'LCT', date: now.toISOString(), rows: pending, notes: 'Sortie groupée' };
+      assert.equal((await post(payload, piaToken)).status, 403);
+      assert.equal((await post({ ...payload, terminal: 'TOGO' })).status, 403);
+      assert.equal((await post({ ...payload, rows: [pending[0], pending[0]] })).status, 400);
+      const foreign = await prisma.conteneur.findUniqueOrThrow({ where: { id: containers[2] }, select: { id: true, updatedAt: true } });
+      assert.equal((await post({ ...payload, rows: [...pending, foreign] })).status, 400);
+      assert.equal((await post({ ...payload, rows: [pending[0], foreign] })).status, 409);
+      assert.equal((await post({ ...payload, date: earlier.toISOString() })).status, 409);
+      assert.equal(await count(), 102);
+      const responses = await Promise.all([post(payload), post(payload)]);
+      assert.deepEqual(responses.map(r => r.status).sort(), [201, 409]);
+      assert.equal(responses.find(r => r.status === 201)!.body.count, 100);
+      assert.equal(await count(), 2);
+      assert.equal(await prisma.conteneur.count({ where: { id: { in: ids }, statut: 'SORTI_TERMINAL', dateSortieTerminal: now } }), 100);
+      assert.equal(await prisma.checkpoint.count({ where: { conteneurId: { in: ids }, type: 'TERMINAL_LCT' } }), 100);
+      assert.equal(await prisma.mouvement.count({ where: { conteneurId: { in: ids }, userId: actors[0]!.id } }), 100);
+      assert.equal(await prisma.notification.count({ where: { conteneurId: { in: ids }, userId: actors[2]!.id } }), 100);
+      assert.equal(await prisma.notification.count({ where: { conteneurId: { in: ids }, userId: actors[1]!.id } }), 0);
+      console.log('OK sorties groupées : 100 unités, concurrence, dates, périmètres, compteurs et traçabilité.');
     }
     console.log('OK vues opérationnelles : manifeste associé, stock sans sortis, statistiques PIA, isolation LCT/Togo et filtre forcé sans fuite.');
     if (process.env.PREVIEW_OPERATIONAL_VIEWS === '1') {

@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
 import axios from 'axios';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { CheckCircle, FileXls, Prohibit, UploadSimple, WarningCircle, X } from '@phosphor-icons/react';
@@ -16,7 +17,7 @@ export default function ManifestesPage() {
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [dateVaq, setDateVaq] = useState('');
   const [preview, setPreview] = useState<ManifestePreview | null>(null);
-  const history = useQuery({ queryKey: ['manifestes'], queryFn: manifesteService.getAll });
+  const history = useQuery({ queryKey: ['manifestes', user?.id], queryFn: manifesteService.getAll, refetchInterval: 60_000 });
   const previewUpload = useMutation({
     mutationFn: manifesteService.preview,
     onSuccess: ({ data }) => {
@@ -126,7 +127,25 @@ export default function ManifestesPage() {
 
     <OpsPanel title={terminal ? `Historique ${terminal}` : 'Historique des imports'} subtitle={terminal ? 'Seuls les manifestes chargés par les agents de votre terminal sont affichés.' : 'Les imports les plus récents apparaissent en premier.'}>
       {history.isLoading ? <OpsState icon={FileXls} title="Chargement de l’historique" /> : history.isError ? <OpsState icon={WarningCircle} title="Historique indisponible" tone="danger" /> : !(history.data?.data.manifestes.length) ? <OpsState icon={FileXls} title="Aucun manifeste chargé" description="Chargez le premier fichier Excel pour démarrer le suivi." /> :
-        <div className="ops-table-wrap"><table className="ops-table"><thead><tr><th>Fichier</th><th>Date d’import</th><th>Lignes</th><th>Importées</th><th>Ignorées</th><th>Importé par</th></tr></thead><tbody>{history.data.data.manifestes.map((item) => <tr key={item.id}><td><strong>{item.nomFichier}</strong></td><td>{new Date(item.importedAt).toLocaleString('fr-FR')}</td><td>{item.lignesTotal}</td><td>{item.lignesImportees}</td><td>{item.lignesIgnorees}</td><td>{item.importePar ? `${item.importePar.prenom} ${item.importePar.nom}` : 'Non renseigné'}</td></tr>)}</tbody></table></div>}
+        <div className="ops-table-wrap">
+          <table className="ops-table">
+            <thead><tr><th>Fichier</th><th>Import (Lomé)</th><th>Restant à sortir</th><th>Lignes</th><th>Importées</th><th>Ignorées</th><th>Importé par</th></tr></thead>
+            <tbody>{history.data.data.manifestes.map((item) => {
+              const today = new Date(item.importedAt).toISOString().slice(0, 10) === new Date().toISOString().slice(0, 10);
+              return <tr key={item.id}>
+                <td><strong>#{item.id} · {item.nomFichier}</strong></td>
+                <td><span className={`status-chip ${today ? 'status-success' : 'status-neutral'}`}>{today ? 'Aujourd’hui' : 'Antérieur'}</span>
+                  <small>{new Date(item.importedAt).toLocaleString('fr-FR', { timeZone: 'UTC' })}</small></td>
+                <td>{item.restantASortir ? <Link className="ops-button ops-button-primary" to={`/file-terminal?manifeste=${item.id}`}>
+                  Traiter · {item.restantASortir}
+                </Link> : item.restantASortir ?? '—'}</td>
+                <td>{item.lignesTotal}</td><td>{item.lignesImportees}</td><td>{item.lignesIgnorees}</td>
+                <td>{item.importePar ? `${item.importePar.prenom} ${item.importePar.nom}` : 'Non renseigné'}</td>
+              </tr>;
+            })}</tbody>
+          </table>
+          <small className="manifest-count-note">Restant à sortir : conteneurs actuellement associés au lot, hors sorties et réceptions. Les lignes inchangées ou de simple enrichissement restent rattachées à leur lot d’origine.</small>
+        </div>}
     </OpsPanel>
   </OpsPage>;
 }

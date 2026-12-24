@@ -996,6 +996,62 @@
 .queue-tools .ops-icon-button {
   flex: none;
 }
+.manifest-count-note,
+.batch-bar {
+  padding: 12px var(--space);
+  background: var(--soft);
+  border-block: 1px solid var(--line);
+}
+.batch-bar > small {
+  margin-top: 7px;
+}
+.batch-reference {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.batch-reference input {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  cursor: pointer;
+}
+.queue-list tr:has(.batch-reference input:checked) {
+  background: var(--warm);
+  box-shadow: inset 4px 0 var(--gold);
+}
+.batch-dialog {
+  color: var(--ink);
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  width: min(550px, 94vw);
+  max-height: 92dvh;
+  margin: auto;
+  padding: var(--space);
+}
+.batch-dialog::backdrop {
+  background: rgb(20 18 12 / 58%);
+}
+.batch-dialog form {
+  display: grid;
+  gap: 15px;
+}
+.batch-dialog h2 {
+  font-size: 22px;
+  font-weight: 650;
+}
+.batch-review {
+  max-height: 25dvh;
+  overflow: auto;
+  padding: 0 12px;
+  background: var(--soft);
+  border-radius: 9px;
+}
+.batch-review li {
+  padding: 8px 0;
+  border-bottom: 1px solid var(--line);
+}
 .ops-panel .queue-list {
   min-width: 680px;
 }

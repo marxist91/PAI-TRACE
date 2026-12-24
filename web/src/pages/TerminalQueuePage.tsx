@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import {
   ArrowCounterClockwise,
   MagnifyingGlass,
@@ -10,16 +10,35 @@ import {
 } from '@phosphor-icons/react';
 import { QueueCard, QueueReference, queueTime, terminalLabel } from '../components/QueueCard';
 import { useAuth } from '../contexts/AuthContext';
-import { conteneurService } from '../services/api';
+import { batchLimit, TerminalExitBatch } from '../components/TerminalExitBatch';
+import { conteneurService, type Conteneur } from '../services/api';
 import { OpsHeader, OpsMetricStrip, OpsPage, OpsPanel, OpsState } from '../components/OperationsUI';
-import { isPendingTerminal, terminalQueueAge, queueAgeLabels, type QueueAge } from '../utils/terminal-queue';
+import {
+  isPendingTerminal,
+  manifestAge,
+  manifestLabels,
+  terminalQueueAge,
+  queueAgeLabels,
+  type QueueAge,
+} from '../utils/terminal-queue';
 import { operationRange } from '../utils/operation-period';
 
 export default function TerminalQueuePage() {
   const { user } = useAuth();
-  const [date, setDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [comparison, setDate] = useState<string>();
+  const date = comparison ?? new Date().toISOString().slice(0, 10);
   const [age, setAge] = useState<QueueAge | 'tous'>('tous');
-  const [batch, setBatch] = useState('tous');
+  const [params] = useSearchParams();
+  const [batch, setBatch] = useState(params.get('manifeste') || 'tous');
+  const initial = params.get('import');
+  const [imports, setImports] = useState<QueueAge | 'tous'>(
+    initial && Object.hasOwn(manifestLabels, initial) ? (initial as QueueAge) : 'tous',
+  );
+  const [checked, setChecked] = useState<Conteneur[]>([]);
+  const filter = (action: () => void) => {
+    setChecked([]);
+    action();
+  };
   const [search, setSearch] = useState('');
   const query = useQuery({
     queryKey: ['conteneurs', 'file-terminal', user?.id],
@@ -38,6 +57,7 @@ export default function TerminalQueuePage() {
   ];
   const rows = pending.filter(
     (row) =>
+      (imports === 'tous' || manifestAge(row, date) === imports) &&
       (age === 'tous' || terminalQueueAge(row, date) === age) &&
       (batch === 'tous' || (batch === 'aucun' ? !row.manifeste : String(row.manifeste?.id) === batch)) &&
       [row.numeroConteneur, row.numeroBL, row.atp].some((value) =>
@@ -74,16 +94,23 @@ export default function TerminalQueuePage() {
                 value: pending.length,
                 icon: ShippingContainer,
                 caption: 'File actuelle',
-                onSelect: () => setAge('tous'),
-                selected: age === 'tous',
+                onSelect: () =>
+                  filter(() => {
+                    setAge('tous');
+                    setBatch('tous');
+                    setImports('tous');
+                    setSearch('');
+                  }),
+                selected: age === 'tous' && imports === 'tous' && batch === 'tous' && !search,
               },
               {
                 label: 'Antérieurs',
                 value: pending.filter((row) => terminalQueueAge(row, date) === 'anciens').length,
                 icon: Clock,
                 tone: 'warning',
-                caption: 'Avant le ' + new Date(date).toLocaleDateString('fr-FR', { timeZone: 'UTC' }),
-                onSelect: () => setAge('anciens'),
+                caption:
+                  'Enregistrés avant le ' + new Date(date).toLocaleDateString('fr-FR', { timeZone: 'UTC' }),
+                onSelect: () => filter(() => setAge('anciens')),
                 selected: age === 'anciens',
               },
               {
@@ -91,8 +118,8 @@ export default function TerminalQueuePage() {
                 value: pending.filter((row) => terminalQueueAge(row, date) === 'nouveaux').length,
                 icon: ShippingContainer,
                 tone: 'success',
-                caption: 'Le ' + new Date(date).toLocaleDateString('fr-FR', { timeZone: 'UTC' }),
-                onSelect: () => setAge('nouveaux'),
+                caption: 'Enregistrés le ' + new Date(date).toLocaleDateString('fr-FR', { timeZone: 'UTC' }),
+                onSelect: () => filter(() => setAge('nouveaux')),
                 selected: age === 'nouveaux',
               },
             ]}
@@ -112,7 +139,7 @@ export default function TerminalQueuePage() {
               id="queue-date"
               type="date"
               value={date}
-              onChange={(e) => setDate(e.target.value)}
+              onChange={(e) => filter(() => setDate(e.target.value))}
             />
           </div>
           {!valid ? (
@@ -121,9 +148,22 @@ export default function TerminalQueuePage() {
             <div className="queue-layout">
               <OpsPanel
                 title={`File de traitement · ${rows.length} sur ${pending.length}`}
-                subtitle="Les compteurs couvrent toute la file. Un réimport ne change pas la date du premier enregistrement."
+                subtitle="Les compteurs du haut indiquent le premier enregistrement. Le filtre d’import utilise la date du manifeste associé."
               >
                 <div className="queue-tools">
+                  <select
+                    className="ops-select"
+                    aria-label="Date d’import du manifeste"
+                    value={imports}
+                    onChange={(e) => filter(() => setImports(e.target.value as typeof imports))}
+                  >
+                    <option value="tous">Toutes les dates d’import</option>
+                    {Object.entries(manifestLabels).map(([key, label]) => (
+                      <option key={key} value={key}>
+                        {label} ({pending.filter((row) => manifestAge(row, date) === key).length})
+                      </option>
+                    ))}
+                  </select>
                   <div className="ops-search">
                     <MagnifyingGlass size={17} />
                     <input
@@ -131,14 +171,14 @@ export default function TerminalQueuePage() {
                       aria-label="Rechercher dans la file terminal"
                       placeholder="Conteneur, B/L ou ATP"
                       value={search}
-                      onChange={(e) => setSearch(e.target.value)}
+                      onChange={(e) => filter(() => setSearch(e.target.value))}
                     />
                   </div>
                   <select
                     className="ops-select"
                     aria-label="Ancienneté des conteneurs"
                     value={age}
-                    onChange={(e) => setAge(e.target.value as typeof age)}
+                    onChange={(e) => filter(() => setAge(e.target.value as typeof age))}
                   >
                     <option value="tous">Toutes les anciennetés</option>
                     {Object.entries(queueAgeLabels).map(([key, label]) => (
@@ -151,9 +191,14 @@ export default function TerminalQueuePage() {
                     className="ops-select"
                     aria-label="Manifeste associé"
                     value={batch}
-                    onChange={(e) => setBatch(e.target.value)}
+                    onChange={(e) => filter(() => setBatch(e.target.value))}
                   >
                     <option value="tous">Tous les manifestes</option>
+                    {batch !== 'tous' &&
+                      batch !== 'aucun' &&
+                      !batches.some((item) => String(item.id) === batch) && (
+                        <option value={batch}>#{batch} · Aucune unité restante</option>
+                      )}
                     <option value="aucun">Sans manifeste associé</option>
                     {batches.map((item) => (
                       <option key={item.id} value={item.id}>
@@ -166,6 +211,8 @@ export default function TerminalQueuePage() {
                     aria-label="Réinitialiser les filtres"
                     title="Réinitialiser les filtres"
                     onClick={() => {
+                      setChecked([]);
+                      setImports('tous');
                       setAge('tous');
                       setBatch('tous');
                       setSearch('');
@@ -175,6 +222,7 @@ export default function TerminalQueuePage() {
                     <ArrowCounterClockwise size={19} />
                   </button>
                 </div>
+                <TerminalExitBatch rows={rows} checked={checked} onChange={setChecked} />
                 {!rows.length ? (
                   <OpsState icon={ShippingContainer} title="Aucun conteneur pour ces filtres" />
                 ) : (
@@ -193,15 +241,35 @@ export default function TerminalQueuePage() {
                       <tbody>
                         {rows.map((row) => {
                           const cohort = terminalQueueAge(row, date);
+                          const marked = checked.some((item) => item.id === row.id);
+                          const disabled =
+                            !row.terminalAffecte ||
+                            checked.length >= batchLimit ||
+                            (checked.length > 0 && checked[0].terminalAffecte !== row.terminalAffecte);
                           return (
                             <tr key={row.id} className={row === selected ? 'selected' : ''}>
                               <td>
-                                <QueueReference
-                                  id={row.id}
-                                  number={row.numeroConteneur || row.numeroBL}
-                                  selected={row === selected}
-                                  onSelect={select}
-                                />
+                                <div className="batch-reference">
+                                  <input
+                                    type="checkbox"
+                                    checked={marked}
+                                    disabled={!marked && disabled}
+                                    aria-label={'Sélectionner ' + (row.numeroConteneur || row.numeroBL)}
+                                    onChange={() =>
+                                      setChecked(
+                                        marked
+                                          ? checked.filter((item) => item.id !== row.id)
+                                          : [...checked, row],
+                                      )
+                                    }
+                                  />
+                                  <QueueReference
+                                    id={row.id}
+                                    number={row.numeroConteneur || row.numeroBL}
+                                    selected={row === selected}
+                                    onSelect={select}
+                                  />
+                                </div>
                                 <small>{row.numeroBL}</small>
                               </td>
                               <td data-label="ATP / Terminal">
@@ -222,20 +290,26 @@ export default function TerminalQueuePage() {
                               </td>
                               <td data-label="Manifeste">
                                 {row.manifeste ? (
-                                  <details>
-                                    <summary>#{row.manifeste.id}</summary>
-                                    <small>
-                                      {row.manifeste.nomFichier}
-                                      <br />
-                                      Import : {queueTime(row.manifeste.importedAt)}
-                                    </small>
-                                  </details>
+                                  <>
+                                    <small>{manifestLabels[manifestAge(row, date)]}</small>
+                                    <details>
+                                      <summary>#{row.manifeste.id}</summary>
+                                      <small>
+                                        {row.manifeste.nomFichier}
+                                        <br />
+                                        Import : {queueTime(row.manifeste.importedAt)}
+                                      </small>
+                                    </details>
+                                  </>
                                 ) : (
                                   'Sans manifeste associé'
                                 )}
                               </td>
                               <td>
-                                <Link className="ops-button ops-button-primary" to={`/conteneurs/${row.id}`}>
+                                <Link
+                                  className="ops-button ops-button-primary"
+                                  to={`/conteneurs/${row.id}?action=traiter`}
+                                >
                                   Traiter
                                 </Link>
                               </td>
@@ -251,7 +325,10 @@ export default function TerminalQueuePage() {
                 <QueueCard
                   row={selected}
                   action={
-                    <Link className="ops-button ops-button-primary" to={`/conteneurs/${selected.id}`}>
+                    <Link
+                      className="ops-button ops-button-primary"
+                      to={`/conteneurs/${selected.id}?action=traiter`}
+                    >
                       Traiter la sortie
                     </Link>
                   }

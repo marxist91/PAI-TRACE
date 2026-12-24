@@ -122,10 +122,17 @@ router.get('/', authenticate, requireRole('LOGISTICIEN', 'CONTROLEUR_LCT', 'CONT
     select: {
       id: true, nomFichier: true, source: true, lignesTotal: true, lignesImportees: true,
       lignesIgnorees: true, importedAt: true,
+      _count: { select: { conteneurs: { where: {
+        ...(terminalRole ? { terminalAffecte: terminalForRole(terminalRole) } : {}),
+        statut: { in: ['ATTENDU_PIA', 'VU_A_QUAI'] },
+        dateSortieTerminal: null, dateEntreePia: null, dateSortiePia: null,
+      } } } },
       importePar: { select: { nom: true, prenom: true } },
     },
   });
-  res.json({ manifestes });
+  res.json({ manifestes: manifestes.map(({ _count, ...item }) => ({
+    ...item, restantASortir: _count.conteneurs,
+  })) });
 });
 
 router.post('/preview', authenticate, requireRole('LOGISTICIEN', 'CONTROLEUR_LCT', 'CONTROLEUR_TOGO'), upload.single('fichier'), async (req: AuthRequest, res: Response): Promise<void> => {

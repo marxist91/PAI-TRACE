@@ -157,6 +157,7 @@ export default function Layout() {
     socket.on('connect_error', () => setOnline(false));
 
     const refreshOperations = () => {
+      queryClient.invalidateQueries({ queryKey: ['manifestes'] });
       queryClient.invalidateQueries({ queryKey: ['conteneurs'] });
       queryClient.invalidateQueries({ queryKey: ['checkpoints'] });
       queryClient.invalidateQueries({ queryKey: ['mouvements'] });
@@ -164,12 +165,21 @@ export default function Layout() {
       queryClient.invalidateQueries({ queryKey: ['operations'] });
     };
 
-    const refreshNotifications = () => queryClient.invalidateQueries({ queryKey: ['notifications'] });
+    // Une sortie groupée conserve une notification par unité, mais ne nécessite
+    // qu'une relecture de la liste quand les événements arrivent en rafale.
+    let notificationTimer: number | undefined;
+    const refreshNotifications = () => {
+      window.clearTimeout(notificationTimer);
+      notificationTimer = window.setTimeout(() => {
+        queryClient.invalidateQueries({ queryKey: ['notifications'] });
+      }, 120);
+    };
     socket.on('notification:new', refreshNotifications);
     socket.on('operations:changed', refreshOperations);
 
     return () => {
       socket.off('notification:new', refreshNotifications);
+      window.clearTimeout(notificationTimer);
       socket.off('operations:changed', refreshOperations);
       socket.disconnect();
     };

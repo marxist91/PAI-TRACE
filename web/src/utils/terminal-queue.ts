@@ -20,3 +20,12 @@ export function terminalQueueAge(row: Pick<QueueRow, 'createdAt'>, date: string)
 export const queueAgeLabels: Record<QueueAge, string> = {
   anciens: 'Antérieurs à la date', nouveaux: 'Enregistrés à cette date', ulterieurs: 'Postérieurs à la date', inconnus: 'Date inconnue',
 };
+
+export function manifestAge(row: { manifeste?: { importedAt: string } | null }, date: string): QueueAge {
+  return terminalQueueAge({ createdAt: row.manifeste?.importedAt }, date);
+}
+
+export const manifestLabels: Record<QueueAge, string> = {
+  nouveaux: 'Imports du jour', anciens: 'Imports antérieurs',
+  ulterieurs: 'Imports postérieurs', inconnus: 'Import non renseigné',
+};

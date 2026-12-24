@@ -48,7 +48,8 @@ export default function ConteneurDetailPage() {
   const { id } = useParams<{ id: string }>();
   const [searchParams] = useSearchParams();
   const fromStay = searchParams.get('action') === 'sortie-pia';
-  const openedExitFor = useRef<string | undefined>(undefined);
+  const directAction = searchParams.get('action') === 'traiter';
+  const openedFor = useRef<string | undefined>(undefined);
   const operationForm = useRef<HTMLFormElement>(null);
   const navigate = useNavigate();
   const queryClient = useQueryClient();
@@ -68,14 +69,24 @@ export default function ConteneurDetailPage() {
   });
   useEffect(() => {
     const row = data?.data.conteneur;
-    if (!fromStay || !row || openedExitFor.current === id || !user || !['ADMIN', 'LOGISTICIEN', 'AGENT_PIA'].includes(user.role) || !row.dateEntreePia || row.dateSortiePia) return;
-    openedExitFor.current = id;
-    setCheckpoint(previous => ({ ...previous, type: 'PIA', statut: 'SORTIE PIA', lieu: CHECKPOINT_PLACES.PIA }));
+    if ((!fromStay && !directAction) || !row || openedFor.current === id || !canUpdate || row.dateSortiePia) return;
+    if (fromStay && !row.dateEntreePia) return;
+    const type = row.dateEntreePia || row.dateSortieTerminal ? 'PIA' : row.terminalAffecte && 'TERMINAL_' + row.terminalAffecte;
+    if (!type || (!isLogisticien && roleCheckpointType !== type)) return;
+    openedFor.current = id;
+    const statut = type !== 'PIA' ? 'SORTIE TERMINAL' : row.dateEntreePia ? 'SORTIE PIA' : 'ENTREE PIA';
+    setCheckpoint(previous => ({ ...previous, type, statut, lieu: CHECKPOINT_PLACES[type] }));
     setShowCheckpointForm(true);
-  }, [data, fromStay, id, user]);
+  }, [data, fromStay, directAction, id, canUpdate, isLogisticien, roleCheckpointType]);
+  function focusOperation() {
+    const form = operationForm.current;
+    if (!form) return;
+    form.scrollIntoView({ block: 'start' });
+    form.querySelector<HTMLSelectElement>('#checkpointStatus')?.focus({ preventScroll: true });
+  }
   useEffect(() => {
-    if (fromStay && showCheckpointForm) operationForm.current?.scrollIntoView({ block: 'center' });
-  }, [fromStay, showCheckpointForm]);
+    if (showCheckpointForm) focusOperation();
+  }, [showCheckpointForm]);
 
   const addCheckpointMutation = useMutation({
     mutationFn: (data: typeof checkpoint) =>
@@ -86,6 +97,7 @@ export default function ConteneurDetailPage() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['conteneur', id] });
       queryClient.invalidateQueries({ queryKey: ['conteneurs'] });
+      queryClient.invalidateQueries({ queryKey: ['manifestes'] });
       queryClient.invalidateQueries({ queryKey: ['checkpoints'] });
       queryClient.invalidateQueries({ queryKey: ['operations'] });
       queryClient.invalidateQueries({ queryKey: ['mouvements'] });
@@ -139,7 +151,7 @@ export default function ConteneurDetailPage() {
         <div><small>Statut actuel</small><strong>{statusLabel(conteneur.statut)}</strong></div>
         <StatusChip statut={conteneur.statut} />
         <div className="ops-status-date"><small>Dernière mise à jour</small><b className="ops-mono">{new Date(conteneur.updatedAt).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' })}</b></div>
-        {canUpdate && hasAction && <button className="ops-button ops-button-primary" onClick={() => setShowCheckpointForm(!showCheckpointForm)}>Mettre à jour</button>}
+        {canUpdate && hasAction && <button className="ops-button ops-button-primary" aria-expanded={showCheckpointForm} onClick={() => showCheckpointForm ? focusOperation() : setShowCheckpointForm(true)}>Mettre à jour</button>}
       </section>
 
       <div className="ops-detail-grid">

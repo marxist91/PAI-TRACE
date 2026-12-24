@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { Readable } from 'node:stream';
 import test from 'node:test';
 import ExcelJS from 'exceljs';
+import JSZip from 'jszip';
 import express, { type ErrorRequestHandler } from 'express';
 import multer from 'multer';
 import request from 'supertest';
@@ -26,13 +27,31 @@ test('ExcelJS : unzipper relit en flux les feuilles et chaînes partagées du cl
   for (const name of ['Entrées', 'Sorties']) {
     workbook.addWorksheet(name).addRow(['PIA', name]);
   }
-  const input = Readable.from([await workbook.xlsx.writeBuffer()]);
-  const reader = new ExcelJS.stream.xlsx.WorkbookReader(input, { sharedStrings: 'cache' });
-  const rows: string[][] = [];
-  for await (const sheet of reader) {
-    for await (const row of sheet) rows.push([row.getCell(1).text, row.getCell(2).text]);
+  const original = await workbook.xlsx.writeBuffer();
+  const expected = [['PIA', 'Entrées'], ['PIA', 'Sorties']];
+  const restored = new ExcelJS.Workbook();
+  await restored.xlsx.load(original);
+  assert.deepEqual(restored.worksheets.map(sheet => [sheet.getCell('A1').text, sheet.getCell('B1').text]), expected);
+
+  // ExcelJS écrit workbook.xml en dernier. En flux, la relecture différée des
+  // feuilles temporaires peut démarrer avant que le modèle soit disponible.
+  // Conserver les mêmes XML, mais placer les feuilles après leurs dépendances.
+  const archive = await JSZip.loadAsync(original);
+  const ordered = new JSZip();
+  const priority = (path: string) => Number(path.startsWith('xl/worksheets/'));
+  const entries = Object.values(archive.files).sort((a, b) => priority(a.name) - priority(b.name));
+  for (const entry of entries) {
+    if (!entry.dir) ordered.file(entry.name, await entry.async('nodebuffer'));
   }
-  assert.deepEqual(rows, [['PIA', 'Entrées'], ['PIA', 'Sorties']]);
+  const buffer = await ordered.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE' });
+  await Promise.all(Array.from({ length: 8 }, async () => {
+    const reader = new ExcelJS.stream.xlsx.WorkbookReader(Readable.from([buffer]), { sharedStrings: 'cache' });
+    const rows: string[][] = [];
+    for await (const sheet of reader) {
+      for await (const row of sheet) rows.push([row.getCell(1).text, row.getCell(2).text]);
+    }
+    assert.deepEqual(rows, expected);
+  }));
 });
 
 test('Multer corrigé : upload mémoire accepté et dépassement de taille refusé', async () => {

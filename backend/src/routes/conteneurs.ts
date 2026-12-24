@@ -2,6 +2,7 @@ import { Router, Request, Response } from 'express';
 import { readSettings } from '../services/operational-settings';
 import { activeDestinationCountries, configuredDestination } from '../services/destination-countries';
 import { operationError } from '../services/operation-validation';
+import { exitBatchSchema, ExitConflict, recordTerminalExits } from '../services/terminal-exits';
 import { z } from 'zod';
 import { prisma } from '../lib/prisma';
 import { authenticate, requireRole, AuthRequest } from '../middleware/auth';
@@ -296,6 +297,33 @@ router.delete('/:id', authenticate, requireRole('LOGISTICIEN'), async (req: Auth
   } catch (error) {
     console.error('Erreur suppression conteneur:', error);
     res.status(500).json({ error: 'Erreur serveur' });
+  }
+});
+
+router.post('/sorties-terminal', authenticate, requireRole('LOGISTICIEN', 'CONTROLEUR_LCT', 'CONTROLEUR_TOGO'), async (req: AuthRequest, res: Response) => {
+  const parsed = exitBatchSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: 'Sélection invalide : choisissez 1 à 100 conteneurs distincts, un terminal et une date valide.' });
+    return;
+  }
+  const { terminal, rows } = parsed.data;
+  const required = checkpointTypeForRole(req.user!.role);
+  if (required && required !== 'TERMINAL_' + terminal) {
+    res.status(403).json({ error: 'Terminal non autorisé pour ce poste.' });
+    return;
+  }
+  try {
+    const notifications = await recordTerminalExits(parsed.data, req.user!.id);
+    publishNotifications(notifications);
+    publishOperationChange(req.user!.id, { statut: 'SORTI_TERMINAL', count: rows.length });
+    res.status(201).json({ count: rows.length });
+  } catch (err) {
+    if (err instanceof ExitConflict) {
+      res.status(409).json({ error: err.message + ' Aucune sortie du lot enregistrée.' });
+      return;
+    }
+    console.error('Erreur sortie groupée :', err);
+    res.status(500).json({ error: 'Vérifiez la file avant de réessayer.' });
   }
 });
 

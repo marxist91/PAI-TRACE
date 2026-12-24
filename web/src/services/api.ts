@@ -184,6 +184,7 @@ export interface OperationStats {
 }
 
 export interface ManifesteImport {
+  restantASortir?: number;
   bilan?: { crees: number; completes: number; inchanges: number; operationsAjoutees: number };
   id: number;
   nomFichier: string;
@@ -270,6 +271,8 @@ export const conteneurService = {
   delete: (id: number) => api.delete(`/conteneurs/${id}`),
   addCheckpoint: (id: number, data: CreateCheckpointRequest) =>
     api.post<{ checkpoint: Checkpoint }>(`/conteneurs/${id}/checkpoints`, data),
+  terminalExits: (data: { terminal: 'LCT' | 'TOGO'; date: string; notes: string; rows: Pick<Conteneur, 'id' | 'updatedAt'>[] }) =>
+    api.post<{ count: number }>('/conteneurs/sorties-terminal', data, { timeout: 30000 }),
 };
 
 export const manifesteService = {
