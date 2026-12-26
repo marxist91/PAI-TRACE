@@ -3,6 +3,25 @@ import test from 'node:test';
 import ExcelJS from 'exceljs';
 import { buildOperationsWorkbook, exportDateFilter } from './operations-export';
 
+test('lots : masquer les références hors période et distinguer une sortie individuelle', async () => {
+  const start = new Date('2026-12-21T00:00:00Z');
+  const end = new Date('2026-12-28T00:00:00Z');
+  const base = {
+    numeroBL: 'BL', atp: null, terminalAffecte: 'LCT', paysDestination: 'Mali', destination: 'Mali',
+    typeMarchandise: '', statut: 'SORTI_PIA', datePrevuePia: null, dateDebarquement: null,
+    dateSortieTerminal: null, updatedAt: end,
+  };
+  const sheet = (await buildOperationsWorkbook({
+    kind: 'flux-pia', periodLabel: 'Semaine', scopeLabel: 'PIA', start, end,
+    rows: [
+      { ...base, numeroConteneur: 'A', dateEntreePia: start, dateSortiePia: end, lots: { ENTREE_PIA: 1, SORTIE_PIA: 2 } },
+      { ...base, numeroConteneur: 'B', dateEntreePia: new Date(+start - 1), dateSortiePia: start, lots: { ENTREE_PIA: 3, SORTIE_PIA: 4 } },
+      { ...base, numeroConteneur: 'C', dateEntreePia: start, dateSortiePia: start, lots: { ENTREE_PIA: 1 } },
+    ],
+  })).worksheets[0]!;
+  assert.deepEqual([6,7,8].map(i=>[sheet.getCell('N'+i).value,sheet.getCell('O'+i).value]),[[1,null],[null,4],[1,null]]);
+});
+
 test('sorties terminal : dates décroissantes, égalités stables, sans mutation ni effet sur les autres exports', async () => {
   const start = new Date('2026-09-01T00:00:00Z'), end = new Date('2026-10-01T00:00:00Z');
   const base = {
@@ -118,5 +137,7 @@ test('l’export opérationnel conserve les dates Excel et le périmètre demand
   assert.equal(sheet.getCell('A6').value, 'MSKU1234567');
   assert.ok(sheet.getCell('J6').value instanceof Date);
   assert.equal(sheet.getCell('G6').value, 'Sorti du terminal');
-  assert.equal(sheet.autoFilter, 'A5:M6');
+  assert.equal(sheet.autoFilter, 'A5:N6');
+  assert.equal(sheet.getCell('N5').value, 'Lot sortie terminal');
+  assert.equal(sheet.getCell('N6').value, null);
 });

@@ -38,6 +38,29 @@
   comme « reconstitués », avec les références disponibles à la migration. Les
   destinations des anciennes entrées ne sont pas déduites des sorties ultérieures.
 
+### Progression et traitement des restants
+
+- Le filtre de période choisit les lots par date d’opération. La progression reste
+  la situation actuelle, même si une sortie intervient après cette période.
+  Progression = sorties PIA confirmées / taille initiale du lot. Les restants
+  regroupent les conteneurs en route et en séjour. Seuls les seconds sont
+  sélectionnables pour la sortie par un agent PIA, un logisticien ou un admin.
+- Un dossier introuvable ou dont le parcours ne correspond plus est signalé
+  « À vérifier », sans le classer comme sorti ni autoriser son traitement.
+  Un lot est clôturé lorsque toutes ses unités sont sorties de la PIA.
+- Dans la fiche, « Voir les restants » filtre la liste. Sans sélection manuelle,
+  « Traiter les sorties restantes » propose les unités en séjour du lot. La
+  confirmation reste obligatoire et crée un lot de sortie distinct. Les versions
+  des dossiers et la destination commune sont revérifiées lors de la validation.
+- « Excel du lot » garde les références d’origine. « Excel de suivi » ajoute une
+  feuille Suivi pour tout le lot, y compris lorsque la liste est filtrée.
+  Le séjour est arrêté à la sortie ou à l’heure de génération du fichier (UTC).
+- Dans les listes opérationnelles, chaque identifiant de lot correspond à l’étape
+  et à la période exportées. Une cellule vide ne prouve pas une absence de
+  mouvement : une action individuelle ou un lot hors périmètre n’a pas de numéro
+  visible. Le classeur statistique détaille les lots autorisés dans une feuille
+  dédiée ; son décompte tient compte du filtre de terminal.
+
 ## Vérifications du 24 septembre 2026
 
 82 tests backend, 20 tests frontend, builds backend/web et 3 tests de budget JS réussis.

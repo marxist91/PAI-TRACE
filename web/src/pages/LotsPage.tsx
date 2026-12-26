@@ -1,10 +1,25 @@
 import { useState } from 'react';
 import { useQuery, useMutation } from '@tanstack/react-query';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
-import { ArrowLeft, FileXls, Stack, WarningCircle } from '@phosphor-icons/react';
+import {
+  ArrowLeft,
+  FileXls,
+  Stack,
+  WarningCircle,
+  ArrowCircleDown,
+  ArrowCircleUp,
+  Clock,
+} from '@phosphor-icons/react';
 import { useAuth } from '../contexts/AuthContext';
-import { lotService, type LotAction, type LotSummary, type OperationPeriod } from '../services/api';
-import { OpsHeader, OpsPage, OpsPanel, OpsState } from '../components/OperationsUI';
+import {
+  lotService,
+  type LotAction,
+  type LotSummary,
+  type OperationPeriod,
+  type LotProgress,
+} from '../services/api';
+import { OpsHeader, OpsPage, OpsPanel, OpsState, OpsMetricStrip } from '../components/OperationsUI';
+import { OperationBatch, BatchCheckbox, type BatchRow } from '../components/OperationBatch';
 import { queueTime, terminalLabel } from '../components/QueueCard';
 import { operationPeriodLabel } from '../utils/operation-period';
 
@@ -24,19 +39,40 @@ function origins(lot: LotSummary) {
     .join(' · ');
 }
 
-function Excel({ id }: { id: number }) {
-  const save = useMutation({ mutationFn: lotService.download });
+const states = {
+  EN_ROUTE: 'En route',
+  EN_SEJOUR: 'En séjour',
+  SORTI_PIA: 'Sorti de la PIA',
+  A_VERIFIER: 'À vérifier',
+};
+const percent = (p: LotProgress) => p.pourcentage.toLocaleString('fr-FR') + ' %';
+function Progress({ value: p }: { value: LotProgress }) {
+  return (
+    <div className="lot-progress">
+      <strong>
+        {p.statut} · {percent(p)}
+      </strong>
+      <progress value={p.sorties} max={p.total} aria-label="Part du lot sortie de la PIA" />
+      <small>
+        {p.sorties} / {p.total} sortis · {p.restants} restants
+      </small>
+      {!!p.aVerifier && <small>{p.aVerifier} à vérifier</small>}
+    </div>
+  );
+}
+function Excel({ id, tracking = false }: { id: number; tracking?: boolean }) {
+  const save = useMutation({ mutationFn: tracking ? lotService.tracking : lotService.download });
   return (
     <div>
       <button
         type="button"
-        className="ops-button ops-button-primary"
+        className={tracking ? 'ops-button' : 'ops-button ops-button-primary'}
         disabled={save.isPending}
-        aria-label={'Exporter le lot ' + id + ' en Excel'}
+        aria-label={(tracking ? 'Exporter le suivi du lot ' : 'Exporter le lot ') + id + ' en Excel'}
         onClick={() => save.mutate(id)}
       >
         <FileXls size={18} />
-        {save.isPending ? 'Export…' : 'Excel'}
+        {save.isPending ? 'Export…' : tracking ? 'Excel de suivi' : 'Excel du lot'}
       </button>
       {save.isError && <small role="alert">Export impossible. Réessayez.</small>}
     </div>
@@ -45,13 +81,21 @@ function Excel({ id }: { id: number }) {
 
 function Detail({ id }: { id: number }) {
   const [params] = useSearchParams();
+  const [remaining, setRemaining] = useState(false);
+  const [checked, setChecked] = useState<BatchRow[]>([]);
   const { user } = useAuth();
   const query = useQuery({
     queryKey: ['operations', 'lot', user?.id, user?.role, id],
     queryFn: () => lotService.detail(id),
+    refetchInterval: 30_000,
     retry: false,
   });
   const lot = query.data?.data.lot;
+  const p = lot?.progression;
+  const canExit = !!user && ['ADMIN', 'LOGISTICIEN', 'AGENT_PIA'].includes(user.role);
+  const eligible = lot?.lignes.flatMap((r) => (r.etat === 'EN_SEJOUR' && r.actuel ? [r.actuel] : [])) ?? [];
+  const visible =
+    lot?.lignes.filter((r) => !remaining || r.etat === 'EN_ROUTE' || r.etat === 'EN_SEJOUR') ?? [];
   return (
     <OpsPage>
       <OpsHeader
@@ -65,51 +109,140 @@ function Detail({ id }: { id: number }) {
               <ArrowLeft size={16} />
               Tous les lots
             </Link>
-            {lot && <Excel key={id} id={id} />}
+            {lot && (
+              <>
+                <Excel id={id} />
+                <Excel id={id} tracking />
+              </>
+            )}
           </>
         }
       />
       {query.isLoading ? (
         <OpsState icon={Stack} title="Chargement du lot" />
-      ) : !lot || query.isError ? (
+      ) : !lot || !p || query.isError ? (
         <OpsState icon={WarningCircle} title="Lot indisponible" tone="danger" />
       ) : (
-        <OpsPanel
-          title={lot.lignes.length + ' conteneur' + (lot.lignes.length > 1 ? 's' : '')}
-          subtitle={'Enregistré par ' + lot.agent + ' le ' + queueTime(lot.createdAt) + ' (UTC)'}
-        >
-          {lot.reconstitue && (
-            <p className="manifest-count-note">
-              Lot reconstitué à partir des mouvements. Les références sont celles disponibles lors de la
-              reprise.
-            </p>
-          )}
-          {lot.notes && <p className="manifest-count-note">Notes : {lot.notes}</p>}
-          <div className="ops-table-wrap">
-            <table className="ops-table queue-list">
-              <thead>
-                <tr>
-                  <th>Conteneur</th>
-                  <th>B/L</th>
-                  <th>ATP</th>
-                  <th>Terminal d’origine</th>
-                  <th>Destination</th>
-                </tr>
-              </thead>
-              <tbody>
-                {lot.lignes.map((row) => (
-                  <tr key={row.conteneurId}>
-                    <td className="ops-mono">{row.numeroConteneur || 'Non renseigné'}</td>
-                    <td data-label="B/L">{row.numeroBL}</td>
-                    <td data-label="ATP">{row.atp || 'Non renseigné'}</td>
-                    <td data-label="Terminal">{terminalLabel(row.terminalAffecte ?? null)}</td>
-                    <td data-label="Destination">{row.paysDestination || 'À confirmer'}</td>
+        <>
+          <OpsMetricStrip
+            items={[
+              {
+                label: 'Entrées PIA',
+                value: p.entrees,
+                icon: ArrowCircleDown,
+                caption: p.enRoute + ' en route',
+              },
+              {
+                label: 'Sorties PIA',
+                value: p.sorties,
+                icon: ArrowCircleUp,
+                caption: 'Sur ' + p.total + ' conteneurs',
+              },
+              { label: 'Restants', value: p.restants, icon: Clock, caption: p.enSejour + ' en séjour' },
+              {
+                label: 'Progression',
+                value: percent(p),
+                icon: Stack,
+                caption: p.statut,
+                tone: p.aVerifier ? 'danger' : p.sorties === p.total ? 'success' : 'warning',
+              },
+            ]}
+          />
+          <OpsPanel
+            title={lot.lignes.length + ' conteneur' + (lot.lignes.length > 1 ? 's' : '')}
+            subtitle={'Enregistré par ' + lot.agent + ' le ' + queueTime(lot.createdAt) + ' (UTC)'}
+            action={
+              <button
+                type="button"
+                className="ops-button"
+                disabled={!remaining && !p.restants}
+                aria-pressed={remaining}
+                onClick={() => {
+                  setRemaining(!remaining);
+                  setChecked([]);
+                }}
+              >
+                {remaining ? 'Voir tout le lot' : 'Voir les restants (' + p.restants + ')'}
+              </button>
+            }
+          >
+            {p.aVerifier > 0 && (
+              <p className="manifest-count-note">
+                {p.aVerifier} référence(s) à vérifier : parcours introuvable ou incohérent. Hors sélection.
+              </p>
+            )}
+            {remaining && (
+              <p className="manifest-count-note">
+                {visible.length} restant(s) · Seuls les conteneurs en séjour peuvent sortir de la PIA.
+              </p>
+            )}
+            {lot.reconstitue && (
+              <p className="manifest-count-note">
+                Lot reconstitué à partir des mouvements. Les références sont celles disponibles lors de la
+                reprise.
+              </p>
+            )}
+            {lot.notes && <p className="manifest-count-note">Notes : {lot.notes}</p>}
+            {canExit && (
+              <OperationBatch
+                fromLot={lot.id}
+                action="SORTIE_PIA"
+                rows={eligible}
+                checked={checked}
+                onChange={setChecked}
+              />
+            )}
+            <div className="ops-table-wrap">
+              <table className="ops-table queue-list">
+                <thead>
+                  <tr>
+                    <th>Conteneur</th>
+                    <th>B/L</th>
+                    <th>ATP</th>
+                    <th>Terminal d’origine</th>
+                    <th>Destination actuelle</th>
+                    <th>Situation actuelle</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </OpsPanel>
+                </thead>
+                <tbody>
+                  {visible.map((row) => (
+                    <tr key={row.conteneurId}>
+                      <td>
+                        <div className="batch-reference">
+                          {canExit && row.etat === 'EN_SEJOUR' && row.actuel && (
+                            <BatchCheckbox
+                              action="SORTIE_PIA"
+                              row={row.actuel}
+                              checked={checked}
+                              onChange={setChecked}
+                            />
+                          )}
+                          <strong className="ops-mono">{row.numeroConteneur || 'Non renseigné'}</strong>
+                        </div>
+                        {row.actuel && row.numeroConteneur !== row.actuel.numeroConteneur && (
+                          <small>Actuel : {row.actuel.numeroConteneur || 'Non renseigné'}</small>
+                        )}
+                      </td>
+                      <td data-label="B/L">{row.numeroBL}</td>
+                      <td data-label="ATP">{row.atp || 'Non renseigné'}</td>
+                      <td data-label="Terminal">{terminalLabel(row.terminalAffecte ?? null)}</td>
+                      <td data-label="Destination">{row.actuel?.paysDestination || 'À confirmer'}</td>
+                      <td data-label="Situation">
+                        <strong>{states[row.etat]}</strong>
+                        {row.actuel?.dateEntreePia && (
+                          <small>Entrée : {queueTime(row.actuel.dateEntreePia)}</small>
+                        )}
+                        {row.actuel?.dateSortiePia && (
+                          <small>Sortie : {queueTime(row.actuel.dateSortiePia)}</small>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </OpsPanel>
+        </>
       )}
     </OpsPage>
   );
@@ -260,6 +393,7 @@ function History() {
                   <th>Date (UTC)</th>
                   <th>Agent</th>
                   <th>Conteneurs</th>
+                  <th>Progression PIA</th>
                   <th>Actions</th>
                 </tr>
               </thead>
@@ -278,6 +412,9 @@ function History() {
                     <td data-label="Conteneurs">
                       <strong>{lot.count}</strong>
                       <small>{origins(lot)}</small>
+                    </td>
+                    <td data-label="Progression PIA">
+                      <Progress value={lot.progression} />
                     </td>
                     <td>
                       <div className="ops-inline-actions">
@@ -325,5 +462,5 @@ function History() {
 
 export default function LotsPage() {
   const { id } = useParams();
-  return id ? <Detail id={Number(id)} /> : <History />;
+  return id ? <Detail key={id} id={Number(id)} /> : <History />;
 }

@@ -1,4 +1,5 @@
 import ExcelJS from 'exceljs';
+import type { LotNumbers } from './batch-progress';
 
 export type OperationExportKind = 'activite' | 'attendus' | 'quai' | 'sorties-terminal' | 'entrees-pia' | 'sorties-pia' | 'registre-pia' | 'flux-pia' | 'sejours-pia';
 
@@ -16,6 +17,7 @@ export function exportDateFilter(kind: OperationExportKind, start: Date, end: Da
 }
 
 export interface OperationExportRow {
+  lots?: LotNumbers;
   numeroConteneur: string | null;
   numeroBL: string;
   atp: string | null;
@@ -84,20 +86,27 @@ export async function buildOperationsWorkbook(options: {
     views: [{ state: 'frozen', ySplit: 5 }],
     properties: { defaultRowHeight: 22 },
   });
+  const columns = [
+    { key:'SORTIE_TERMINAL', title:'Lot sortie terminal', date:'dateSortieTerminal', kinds:['sorties-terminal','activite','registre-pia'] },
+    { key:'ENTREE_PIA', title:'Lot entrée PIA', date:'dateEntreePia', kinds:['entrees-pia','flux-pia','activite','registre-pia','sejours-pia'] },
+    { key:'SORTIE_PIA', title:'Lot sortie PIA', date:'dateSortiePia', kinds:['sorties-pia','flux-pia','activite','registre-pia','sejours-pia'] },
+  ] as const;
+  const lotColumns = columns.filter(c=>(c.kinds as readonly string[]).includes(options.kind));
+  const lastColumn = String.fromCharCode(77+lotColumns.length);
 
-  sheet.mergeCells('A1:M1');
+  sheet.mergeCells('A1:'+lastColumn+'1');
   sheet.getCell('A1').value = `PIA-TRACE — ${KIND_LABELS[options.kind]}`;
   sheet.getCell('A1').font = { bold: true, color: { argb: 'FFFFFFFF' }, size: 18 };
   sheet.getCell('A1').fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF061A38' } };
   sheet.getCell('A1').alignment = { vertical: 'middle' };
   sheet.getRow(1).height = 34;
 
-  sheet.mergeCells('A2:M2');
+  sheet.mergeCells('A2:'+lastColumn+'2');
   sheet.getCell('A2').value = `${options.scopeLabel} • ${options.periodLabel} • ${rows.length} conteneur${rows.length > 1 ? 's' : ''}` + (piaPeriod ? ` • ${rows.filter(includesEntry).length} entrées • ${rows.filter(includesExit).length} sorties` : '');
   sheet.getCell('A2').font = { bold: true, color: { argb: 'FF061A38' }, size: 11 };
   sheet.getCell('A2').fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF4D80B' } };
 
-  sheet.mergeCells('A3:M3');
+  sheet.mergeCells('A3:'+lastColumn+'3');
   sheet.getCell('A3').value = `Période : ${options.start.toLocaleString('fr-FR', { timeZone: 'UTC' })} — ${options.end.toLocaleString('fr-FR', { timeZone: 'UTC' })} (fin exclue, Lomé / UTC)`;
   sheet.getCell('A3').font = { italic: true, color: { argb: 'FF53657F' } };
 
@@ -107,6 +116,7 @@ export async function buildOperationsWorkbook(options: {
     { key: 'statut', width: 21 }, { key: 'prevue', width: 20 }, { key: 'quai', width: 20 },
     { key: 'sortieTerminal', width: 20 }, { key: 'entreePia', width: 20 }, { key: 'sortiePia', width: 20 },
     { key: 'sejour', width: 17 },
+    ...lotColumns.map(c=>({key:c.key,width:23})),
   ];
 
   const header = sheet.getRow(5);
@@ -119,6 +129,7 @@ export async function buildOperationsWorkbook(options: {
     sheet.getCell('M5').value = 'Séjour terminé (heures)';
     for (let column = 8; column <= 10; column += 1) sheet.getColumn(column).hidden = true;
   }
+  lotColumns.forEach((c,i)=>{header.getCell(14+i).value=c.title});
   header.height = 30;
   header.eachCell((cell) => {
     cell.font = { bold: true, color: { argb: 'FFFFFFFF' } };
@@ -138,6 +149,7 @@ export async function buildOperationsWorkbook(options: {
       entreePia: !piaPeriod || includesEntry(item) ? item.dateEntreePia : null,
       sortiePia: !piaPeriod || includesExit(item) ? item.dateSortiePia : null,
       sejour: !piaPeriod || includesExit(item) ? stayHours : null,
+      ...Object.fromEntries(lotColumns.map(c=>[c.key,inPeriod(item[c.date]) ? item.lots?.[c.key] ?? null : null])),
     });
     row.eachCell((cell, column) => {
       cell.alignment = { vertical: 'middle', wrapText: column === 6 || (piaPeriod && column === 7) };
@@ -148,12 +160,12 @@ export async function buildOperationsWorkbook(options: {
 
   for (let column = 8; column <= 12; column += 1) sheet.getColumn(column).numFmt = 'dd/mm/yyyy hh:mm';
   sheet.getColumn(13).numFmt = '0.00';
-  sheet.mergeCells('A4:M4');
+  sheet.mergeCells('A4:'+lastColumn+'4');
   sheet.getCell('A4').value = piaPeriod
     ? 'Dates hors période non affichées. Séjour total uniquement pour les sorties sélectionnées ; entrée antérieure incluse dans le calcul. 2,25 h = 2 h 15 min.'
     : `Séjour total entrée → sortie ; en cours arrêté au ${generatedAt.toLocaleString('fr-FR', { timeZone: 'UTC' })} UTC. 2,25 h = 2 h 15 min.`;
   sheet.getCell('A4').font = { italic: true, size: 10 };
-  sheet.autoFilter = { from: 'A5', to: `M${Math.max(5, sheet.rowCount)}` };
+  sheet.autoFilter = { from: 'A5', to: lastColumn+Math.max(5, sheet.rowCount) };
   sheet.pageSetup = { orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0 };
   return workbook;
 }

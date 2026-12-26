@@ -83,10 +83,14 @@ async function setup(t, role, width) {
     id: 72, action: role.startsWith('CONTROLEUR') ? 'SORTIE_TERMINAL' : 'ENTREE_PIA',
     date: now, createdAt: now, agent: 'Agent Test', reconstitue: false,
     count: 2, lct: terminal === 'LCT' ? 2 : 0, togo: terminal === 'TOGO' ? 2 : 0, destination: null,
+    progression:{total:2,entrees:2,sorties:1,restants:1,enSejour:1,enRoute:0,aVerifier:0,pourcentage:50,statut:'En cours'},
   };
   const routes = {
     'GET /api/operations/lots': { lots: [lot], total: 1, pageSize: 20 },
-    'GET /api/operations/lots/72': { lot: { ...lot, notes: 'Lot de recette', lignes: containers.slice(0, 2).map(row => ({ ...row, conteneurId: row.id })) } },
+    'GET /api/operations/lots/72': { lot: { ...lot, notes: 'Lot de recette', lignes: containers.slice(0, 2).map((row,i) => ({
+      ...row, conteneurId: row.id, etat:i?'SORTI_PIA':'EN_SEJOUR',
+      actuel:{...row, dateEntreePia:previous, statut:i?'SORTI_PIA':'ENTRE_PIA', dateSortiePia:i?now:null}
+    })) } },
     'POST /api/auth/login': {
       user: { id: 1, prenom: 'Agent', nom: 'Test', role },
       accessToken: 'test',
@@ -124,6 +128,9 @@ async function setup(t, role, width) {
     if (url.origin === origin) {
       if (key === 'GET /api/operations/lots/72/excel') {
         return route.fulfill({ body: 'fixture', headers: { 'Content-Disposition': 'attachment; filename="pia-trace-lot-72-2026-09-24.xlsx"' } });
+      }
+      if (key === 'GET /api/operations/lots/72/suivi.xlsx') {
+        return route.fulfill({body:'fixture',headers:{'Content-Disposition':'attachment; filename="pia-trace-suivi-lot-72-2026-09-24.xlsx"'}});
       }
       if (key === 'POST /api/conteneurs/operations-pia') {
         const operation = request.postDataJSON();
@@ -330,6 +337,7 @@ async function checkProfile(page, role, mobile) {
   await menu();
   await page.getByRole('navigation').getByRole('link', { name: 'Lots traités' }).click();
   await page.getByRole('link', { name: 'Voir le lot 72' }).waitFor();
+  await page.getByText('En cours · 50 %').waitFor();
   await page.getByRole('combobox', { name: 'Période', exact: true }).selectOption('semaine');
   await page.getByRole('searchbox').fill('BL-0');
   const filtered = page.waitForRequest(req => req.url().includes('search=BL-0'));
@@ -339,6 +347,23 @@ async function checkProfile(page, role, mobile) {
   await page.getByText('Notes : Lot de recette').waitFor();
   assert.equal(await q('.queue-list tbody tr').count(), 2);
   await checkWidth(page);
+  await page.getByRole('button',{name:'Voir les restants (1)'}).click();
+  assert.equal(await q('.queue-list tbody tr').count(),1);
+  const handleRest=page.getByRole('button',{name:/Traiter les sorties restantes/});
+  if(role.startsWith('CONTROLEUR')){
+    assert.equal(await handleRest.count(),0);
+  } else {
+    await handleRest.click();
+    const review=page.getByRole('dialog');
+    await review.getByText('TEST0000000',{exact:true}).waitFor();
+    assert.equal(await review.getByText('TEST0000001',{exact:true}).count(),0);
+    assert.ok(await review.getByRole('button',{name:/Confirmer la sortie/}).isDisabled());
+    await review.getByRole('button',{name:'Annuler'}).click();
+  }
+  await page.getByRole('button',{name:'Voir tout le lot'}).click();
+  const tracking=page.waitForEvent('download');
+  await page.getByRole('button',{name:'Exporter le suivi du lot 72 en Excel'}).click();
+  assert.equal((await tracking).suggestedFilename(),'pia-trace-suivi-lot-72-2026-09-24.xlsx');
   const downloaded = page.waitForEvent('download');
   await page.getByRole('button', { name: 'Exporter le lot 72 en Excel' }).click();
   assert.equal((await downloaded).suggestedFilename(), 'pia-trace-lot-72-2026-09-24.xlsx');

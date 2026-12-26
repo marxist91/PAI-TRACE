@@ -1002,6 +1002,14 @@
   background: var(--soft);
   border-block: 1px solid var(--line);
 }
+.lot-progress progress {
+  display: block;
+  width: 100%;
+  max-width: 200px;
+  height: 10px;
+  margin: 5px 0;
+  accent-color: var(--gold);
+}
 .lot-filters {
   display: flex;
   align-items: end;

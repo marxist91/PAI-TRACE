@@ -301,7 +301,12 @@ export const manifesteService = {
 };
 
 export type LotAction = 'ENTREE_PIA' | 'SORTIE_PIA' | 'SORTIE_TERMINAL';
+export interface LotProgress {
+  total:number; entrees:number; sorties:number; restants:number; enSejour:number;
+  enRoute:number; aVerifier:number; pourcentage:number; statut:'Clôturé'|'En cours'|'À vérifier';
+}
 interface LotInfo {
+  progression: LotProgress;
   id: number;
   action: LotAction;
   agent: string;
@@ -312,12 +317,20 @@ interface LotInfo {
 export type LotSummary = LotInfo & { count: number; lct: number; togo: number; destination: string | null };
 export type LotDetail = LotInfo & {
   notes: string | null;
-  lignes: (Pick<Conteneur, 'numeroConteneur' | 'numeroBL' | 'atp' | 'terminalAffecte' | 'paysDestination'> & { conteneurId: number })[];
+  lignes: (Pick<Conteneur, 'numeroConteneur' | 'numeroBL' | 'atp' | 'terminalAffecte' | 'paysDestination'> & {
+    conteneurId:number;
+    etat:'EN_ROUTE'|'EN_SEJOUR'|'SORTI_PIA'|'A_VERIFIER';
+    actuel:Pick<Conteneur,'id'|'numeroConteneur'|'numeroBL'|'terminalAffecte'|'paysDestination'|'statut'|'updatedAt'|'dateEntreePia'|'dateSortiePia'|'dateSortieTerminal'> | null;
+  })[];
 };
 export const lotService = {
   list: (params: { page: number; periode?: OperationPeriod; date?: string; action?: LotAction; search?: string }) =>
     api.get<{ lots: LotSummary[]; pageSize: number; total: number }>('/operations/lots', { params }),
   detail: (id: number) => api.get<{ lot: LotDetail }>('/operations/lots/' + id),
+  tracking: async (id: number) => {
+    const response = await api.get<Blob>('/operations/lots/' + id + '/suivi.xlsx', { responseType: 'blob' });
+    saveExcel(response, 'pia-trace-suivi-lot-' + id + '.xlsx');
+  },
   download: async (id: number) => {
     const response = await api.get<Blob>('/operations/lots/' + id + '/excel', { responseType: 'blob' });
     saveExcel(response, 'pia-trace-lot-' + id + '.xlsx');

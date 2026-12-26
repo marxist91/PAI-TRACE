@@ -179,6 +179,20 @@ async function main() {
         { id: number; updatedAt: string; paysDestination: string }[];
       const inStock = await current();
       assert.equal(inStock.length, 18);
+      const readReport = async (path:string, token=piaToken) => {
+        const response=await request(app).get('/api/operations/'+path).set('Authorization','Bearer '+token)
+          .buffer(true).parse((stream, done) => {
+            const chunks: Buffer[] = [];
+            stream.on('data', chunk => chunks.push(chunk));
+            stream.on('end', () => done(null, Buffer.concat(chunks)));
+          });
+        assert.equal(response.status,200);
+        const book=new ExcelJS.Workbook();
+        await book.xlsx.load(response.body);
+        return book;
+      };
+      const progress=async()=> (await getPia('lots/'+received.body.lotId)).body.lot.progression;
+      assert.equal((await progress()).restants,18);
       const depart = (paysDestination: string, rows: typeof inStock) => pia({
         action: 'SORTIE_PIA', date: new Date(mixedDate.getTime() + 3600000).toISOString(),
         paysDestination, rows: rows.map(({ id, updatedAt }) => ({ id, updatedAt })),
@@ -193,6 +207,25 @@ async function main() {
         assert.equal(result.body.count, 9);
         const present = await current();
         assert.equal(present.length, stayed);
+        const p=await progress();
+        assert.deepEqual([p.entrees,p.sorties,p.restants,p.enSejour,p.enRoute,p.aVerifier,p.pourcentage,p.statut],
+          [18,18-stayed,stayed,stayed,0,0,stayed?50:100,stayed?'En cours':'Clôturé']);
+        const report=await readReport('lots/'+received.body.lotId+'/suivi.xlsx');
+        assert.equal(report.worksheets.length,2);
+        const suivi=report.getWorksheet('Suivi')!;
+        assert.equal(suivi.autoFilter,'A6:K24');
+        assert.equal(suivi.getColumn(6).values.filter(v=>v==='En séjour').length,stayed);
+        assert.equal(suivi.getColumn(6).values.filter(v=>v==='Sorti de la PIA').length,18-stayed);
+        assert.equal(suivi.getColumn(10).values.filter(v=>v instanceof Date).length,18-stayed);
+        for(let i=7;i<=24;i++){
+          // ExcelJS interprets [h]:mm as a date relative to the Excel epoch.
+          const cell=suivi.getCell(i,11);
+          assert.equal(cell.numFmt,'[h]:mm');
+          const ms=cell.value instanceof Date? cell.value.getTime()-Date.UTC(1899,11,30):Number(cell.value)*86400000;
+          const exitAt=suivi.getCell(i,10).value;
+          if(exitAt instanceof Date)assert.equal(Math.round(ms),3600000);
+          else assert.ok(ms>=14*3600000);
+        }
         assert.ok(present.every(row => row.paysDestination === 'Niger'));
         const stats = await daily();
         assert.equal(stats.entreesPia - before.entreesPia, 18);
@@ -223,6 +256,9 @@ async function main() {
       assert.equal((await lots('/' + terminalLot, piaToken)).status, 404);
       assert.equal((await lots('/' + terminalLot + '/excel', togoToken)).status, 404);
       assert.equal((await lots('/' + mixedLot + '/excel', lctToken)).status, 404);
+      assert.equal((await lots('/' + mixedLot + '/suivi.xlsx', lctToken)).status, 404);
+      assert.equal((await lots('/' + terminalLot + '/suivi.xlsx', piaToken)).status, 404);
+      assert.equal((await lots('/' + terminalLot, lctToken)).body.lot.progression.sorties,100);
       assert.equal((await lots('/' + mixedLot, togoToken)).status, 404);
       assert.equal((await lots('?date=2026-02-31')).status, 400);
       const day = mixedDate.toISOString().slice(0, 10);
@@ -230,10 +266,29 @@ async function main() {
       assert.equal(summary.total, 1);
       const item = summary.lots[0];
       assert.deepEqual([item.id, item.count, item.lct, item.togo], [mixedLot, 18, 8, 10]);
+      assert.equal(item.progression.statut,'Clôturé');
       const departuresOnDay = (await lots('?date=' + day + '&action=SORTIE_PIA')).body.lots;
       assert.equal(departuresOnDay.length, 2);
       assert.notEqual(departuresOnDay[0].id, departuresOnDay[1].id);
       assert.deepEqual(departuresOnDay.map((b: { destination: string }) => b.destination).sort(), ['Mali','Niger']);
+      for(const periode of ['jour','semaine','mois']){
+        const range='periode='+periode+'&date='+day;
+        const sheet=(await readReport('export.xlsx?liste=flux-pia&'+range)).worksheets[0]!;
+        assert.equal(sheet.getCell('N5').value,'Lot entrée PIA');
+        assert.equal(sheet.getCell('O5').value,'Lot sortie PIA');
+        const lines=sheet.getSheetValues().slice(6).filter((r:any)=>r[2].startsWith('MIX-BL-')) as any[];
+        assert.equal(lines.length,18);
+        for(const line of lines){
+          assert.equal(line[14],mixedLot);
+          assert.equal(line[15],departuresOnDay.find((l:any)=>l.destination===line[5]).id);
+        }
+        const tab=(await readReport('stats-export.xlsx?'+range)).getWorksheet('Lots de la période')!;
+        assert.ok(tab.getColumn(1).values.includes(mixedLot));
+      }
+      const restricted=(await readReport('export.xlsx?liste=flux-pia&periode=jour&date='+day,lctToken)).worksheets[0]!;
+      assert.equal(restricted.getColumn(14).values.filter(v=>typeof v==='number').length,0);
+      assert.equal(restricted.getColumn(15).values.filter(v=>typeof v==='number').length,0);
+      console.log('OK suivi des lots : 0, 50 et 100 %, exports jour/semaine/mois, statistiques et droits.');
       await prisma.conteneur.update({ where: { id: mixedIds[0] }, data: { numeroBL: 'BL-MODIFIE' } });
       const detail = (await lots('/' + mixedLot)).body.lot;
       assert.equal(detail.lignes.length, 18);

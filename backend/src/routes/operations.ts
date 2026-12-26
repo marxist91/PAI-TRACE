@@ -11,6 +11,7 @@ import { readSettings } from '../services/operational-settings';
 import { currentPiaStock, buildCurrentStockWorkbook, type StockFilter } from '../services/current-pia-stock';
 import { operationScopeFor, parseOperationTerminal } from '../services/operation-terminal';
 import lots from './lots';
+import { periodLots } from '../services/batch-progress';
 
 const statisticsSelect = {
   paysDestination: true,
@@ -56,11 +57,16 @@ router.get('/export.xlsx', authenticate, async (req: AuthRequest, res: Response)
   if (!exportKinds.has(rawKind)) return res.status(400).json({ error: 'Type de liste invalide' });
   const { periode, start, end } = periodRange(req.query.periode, req.query.date);
   const selection = operationScopeFor(req.user!, req.query.terminal);
-  const rows = await prisma.conteneur.findMany({
-    where: { AND: [selection.where, exportDateFilter(rawKind, start, end)] },
-    orderBy: { updatedAt: 'desc' },
-    select: listSelect,
-  });
+  const rows = await prisma.$transaction(async tx => {
+    const units = await tx.conteneur.findMany({
+      where: { AND: [selection.where, exportDateFilter(rawKind, start, end)] },
+      orderBy: { updatedAt: 'desc' },
+      select: listSelect,
+    });
+    if (!units.length || rawKind === 'attendus' || rawKind === 'quai') return units;
+    const { numbers } = await periodLots(tx, req.user!.role, start, end, units);
+    return units.map(row => ({ ...row, lots: numbers.get(row.id) }));
+  }, { isolationLevel: 'RepeatableRead', timeout: 15000 });
   const formatDate = (date: Date) => date.toLocaleDateString('fr-FR', { timeZone: 'UTC' });
   const periodLabel = `${formatDate(start)} au ${formatDate(new Date(end.getTime() - 1))} (Lomé)`;
   const scopeLabel = selection.label;
@@ -170,11 +176,15 @@ router.get('/stats', authenticate, async (req: AuthRequest, res: Response) => {
 router.get('/stats-export.xlsx', authenticate, async (req: AuthRequest, res: Response) => {
   const { periode, start, end } = periodRange(req.query.periode, req.query.date);
   const selection = operationScopeFor(req.user!, req.query.terminal);
-  const rows = await prisma.conteneur.findMany({ where: selection.where, select: statisticsSelect });
+  const { rows, summary } = await prisma.$transaction(async tx => {
+    const rows = await tx.conteneur.findMany({ where: selection.where, select: { ...statisticsSelect, id: true } });
+    const { summary } = await periodLots(tx, req.user!.role, start, end, rows);
+    return { rows, summary };
+  }, { isolationLevel: 'RepeatableRead', timeout: 15000 });
   const generatedAt = new Date();
   const stats = operationStatistics(rows, start, end, generatedAt);
   if (selection.terminal !== 'TOUS') stats.byTerminal = stats.byTerminal.filter(item => item.terminal === selection.terminal);
-  const workbook = buildStatisticsWorkbook(stats, start, end, selection.label, generatedAt);
+  const workbook = buildStatisticsWorkbook(stats, start, end, selection.label, generatedAt, summary);
   res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
   res.setHeader('Content-Disposition', `attachment; filename="pia-trace-statistiques-${periode}-${start.toISOString().slice(0, 10)}${selection.suffix}.xlsx"`);
   res.send(Buffer.from(await workbook.xlsx.writeBuffer()));

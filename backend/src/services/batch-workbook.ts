@@ -1,5 +1,6 @@
 import ExcelJS from 'exceljs';
 import type { LotOperation, LigneLot } from '../generated/prisma/client';
+import type { Progress, TrackedLine } from './batch-progress';
 
 type Snapshot = Omit<LotOperation, 'agentId'> & { lignes: Omit<LigneLot, 'lotId'>[] };
 const labels: Record<string, string> = {
@@ -80,5 +81,121 @@ export function batchWorkbook(lot: Snapshot) {
     });
   });
   sheet.autoFilter = 'A6:F' + sheet.rowCount;
+  return book;
+}
+
+export function trackingWorkbook(
+  lot: Omit<Snapshot, 'lignes'> & {
+    progression: Progress;
+    lignes: (Omit<LigneLot, 'lotId'> & Pick<TrackedLine, 'etat' | 'actuel'>)[];
+  },
+) {
+  const now = new Date();
+  const book = batchWorkbook(lot);
+  const sheet = book.addWorksheet('Suivi', {
+    views: [{ state: 'frozen', ySplit: 6, xSplit: 2, showGridLines: false }],
+    pageSetup: {
+      orientation: 'landscape',
+      paperSize: 9,
+      fitToPage: true,
+      fitToWidth: 1,
+      fitToHeight: 0,
+      printTitlesRow: '1:6',
+    },
+  });
+  const original = book.worksheets[0]!;
+  book.views = [
+    { activeTab: 1, firstSheet: 0, x: 0, y: 0, width: 16000, height: 9000, visibility: 'visible' },
+  ];
+  sheet.columns = [8, 21, 22, 18, 20, 21, 21, 22, 22, 22, 20].map((width) => ({ width }));
+  const p = lot.progression;
+  const titles = [
+    'PIA-TRACE   /   Suivi du lot ' + lot.id + '   /   ' + labels[lot.action] + '   /   ' + p.statut,
+    'Sorties PIA : ' +
+      p.sorties +
+      ' / ' +
+      p.total +
+      ' (' +
+      p.pourcentage.toLocaleString('fr-FR') +
+      ' %)     •     Entrées PIA : ' +
+      p.entrees +
+      '     •     Restants : ' +
+      p.restants,
+    'En route : ' +
+      p.enRoute +
+      '     •     En séjour : ' +
+      p.enSejour +
+      '     •     À vérifier : ' +
+      p.aVerifier,
+    'Situation au ' +
+      now.toLocaleString('fr-FR', { timeZone: 'UTC' }) +
+      ' (Lomé / UTC). Séjour calculé de l’entrée à la sortie PIA ou à cette heure.',
+    'Références du lot et destination actuelle. Voir la feuille « Lot ' +
+      lot.id +
+      ' » pour les données d’origine.' +
+      (lot.reconstitue ? ' Lot reconstitué.' : ''),
+  ];
+  titles.forEach((title, i) => {
+    sheet.mergeCells(i + 1, 1, i + 1, 11);
+    const cell = sheet.getCell(i + 1, 1);
+    cell.value = title;
+    cell.style = original.getCell(i + 1, 1).style;
+    sheet.getRow(i + 1).height = i ? 25 : 34;
+  });
+  const header = sheet.getRow(6);
+  header.values = [
+    'N°',
+    'Conteneur',
+    'B/L',
+    'ATP',
+    'Terminal',
+    'Situation',
+    'Destination',
+    'Sortie terminal',
+    'Entrée PIA',
+    'Sortie PIA',
+    'Séjour (h:min)',
+  ];
+  header.height = 30;
+  header.eachCell((cell) => {
+    cell.style = original.getCell('A6').style;
+  });
+  const states = {
+    EN_ROUTE: 'En route',
+    EN_SEJOUR: 'En séjour',
+    SORTI_PIA: 'Sorti de la PIA',
+    A_VERIFIER: 'À vérifier',
+  };
+  lot.lignes.forEach((line, i) => {
+    const u = line.actuel;
+    const duration = u?.dateEntreePia
+      ? ((u.dateSortiePia ?? now).getTime() - u.dateEntreePia.getTime()) / 86400000
+      : null;
+    const row = sheet.addRow([
+      i + 1,
+      line.numeroConteneur || 'Non renseigné',
+      line.numeroBL,
+      line.atp,
+      line.terminalAffecte === 'TOGO' ? 'Togo Terminal' : line.terminalAffecte,
+      states[line.etat],
+      u?.paysDestination || 'À confirmer',
+      u?.dateSortieTerminal ?? null,
+      u?.dateEntreePia ?? null,
+      u?.dateSortiePia ?? null,
+      duration,
+    ]);
+    row.height = 32;
+    row.eachCell({ includeEmpty: true }, (cell, j) => {
+      cell.style = { ...original.getCell(i + 7, j === 2 ? 2 : 3).style };
+      if (j >= 8 && j <= 10) cell.numFmt = 'dd/mm/yyyy hh:mm';
+      if (j === 11) cell.numFmt = '[h]:mm';
+      if (j < 8)
+        row.height = Math.max(
+          row.height,
+          Math.ceil(cell.text.length / (sheet.getColumn(j).width! - 4)) * 16 + 8,
+        );
+    });
+  });
+  sheet.autoFilter = 'A6:K' + sheet.rowCount;
   return book;
 }

@@ -62,7 +62,13 @@ export function BatchCheckbox({ action, row, checked, onChange }: Selection & { 
   );
 }
 
-export function OperationBatch({ action, rows, checked, onChange }: Selection & { rows: BatchRow[] }) {
+export function OperationBatch({
+  action,
+  rows,
+  checked,
+  onChange,
+  fromLot,
+}: Selection & { rows: BatchRow[]; fromLot?: number }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [date, setDate] = useState('');
   const [notes, setNotes] = useState('');
@@ -143,8 +149,9 @@ export function OperationBatch({ action, rows, checked, onChange }: Selection & 
         <button
           type="button"
           className="ops-button ops-button-primary"
-          disabled={!checked.length || stale || save.isPending}
+          disabled={(!checked.length && !fromLot) || stale || save.isPending || !available.length}
           onClick={() => {
+            if (fromLot && !checked.length) onChange(available.slice(0, batchLimit));
             save.reset();
             setDate(new Date().toISOString().slice(0, 16));
             setNotes('');
@@ -154,7 +161,8 @@ export function OperationBatch({ action, rows, checked, onChange }: Selection & 
             dialog.current?.showModal();
           }}
         >
-          {title} · {checked.length}
+          {fromLot ? (checked.length ? 'Traiter la sélection' : 'Traiter les sorties restantes') : title} ·{' '}
+          {checked.length || (fromLot ? available.length : 0)}
         </button>
       </div>
       <small>
@@ -209,6 +217,7 @@ export function OperationBatch({ action, rows, checked, onChange }: Selection & 
         >
           <h2 id="batch-title">
             {title} · {isTerminal ? terminalLabel(terminal ?? null) : 'PIA'}
+            {fromLot && ' · Lot n° ' + fromLot}
           </h2>
           <p>
             Vérifiez les {checked.length} conteneurs avant de confirmer leur{' '}

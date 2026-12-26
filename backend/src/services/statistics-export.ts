@@ -1,7 +1,7 @@
 import ExcelJS from 'exceljs';
 import { operationStatistics } from './operation-statistics';
 
-export function buildStatisticsWorkbook(stats: ReturnType<typeof operationStatistics>, start: Date, end: Date, scope: string, generatedAt = new Date()) {
+export function buildStatisticsWorkbook(stats: ReturnType<typeof operationStatistics>, start: Date, end: Date, scope: string, generatedAt = new Date(), lots?: {id:number; action:string; date:Date; count:number}[]) {
   const workbook = new ExcelJS.Workbook();
   workbook.creator = 'PIA-TRACE';
   workbook.created = generatedAt;
@@ -76,6 +76,14 @@ export function buildStatisticsWorkbook(stats: ReturnType<typeof operationStatis
   stats.byTerminal.forEach(item => stays.addRow([item.terminal === 'TOGO' ? 'Togo Terminal' : item.terminal === 'LCT' ? 'LCT' : 'Non renseigné', ...stayValues(item)]));
   stays.addRow(['Ensemble', ...stayValues(stats)]).font = { bold: true };
   for (const column of [5, 6, 7, 8]) stays.getColumn(column).numFmt = '0.00';
+  if(lots){
+    const batches=sheet('Lots de la période',['N° de lot','Opération','Date (UTC)','Conteneurs du périmètre'],[25,32,30,30]);
+    for(let i=1;i<=4;i++)batches.mergeCells(i,1,i,4);
+    batches.getCell('A4').value=lots.length?'Lots autorisés uniquement. Un conteneur peut apparaître à plusieurs étapes.':'Aucun lot accessible pour cette période.';
+    for(const lot of lots)batches.addRow([lot.id,lot.action==='ENTREE_PIA'?'Entrée PIA':lot.action==='SORTIE_PIA'?'Sortie PIA':'Sortie terminal',lot.date,lot.count]);
+    batches.getColumn(3).numFmt='dd/mm/yyyy hh:mm';
+    batches.autoFilter='A5:D'+batches.rowCount;
+  }
   for (const tab of workbook.worksheets) {
     tab.eachRow((row, index) => {
       if (index <= 5) return;
