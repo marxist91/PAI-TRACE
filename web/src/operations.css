@@ -1002,6 +1002,27 @@
   background: var(--soft);
   border-block: 1px solid var(--line);
 }
+.lot-filters {
+  display: flex;
+  align-items: end;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 16px var(--space);
+  background: var(--paper);
+  border-bottom: 1px solid var(--line);
+}
+.lot-filters .ops-field {
+  flex: 1 1 160px;
+  min-width: 0;
+}
+.lot-filters .ops-field:first-child {
+  flex: 2 1 300px;
+}
+@media (max-width: 767px) {
+  .lot-filters .ops-field {
+    flex-basis: 100%;
+  }
+}
 .batch-bar > small {
   margin-top: 7px;
 }

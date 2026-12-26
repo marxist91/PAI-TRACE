@@ -54,7 +54,7 @@ async function setup(t, role, width) {
     sortiesTerminal: 0,
     entreesPia: 1,
     sortiesPia: 0,
-    enSejour: 1,
+    enSejour: 3,
     attendusLct: 0,
     attendusTogo: 0,
     sortiesLct: 0,
@@ -66,16 +66,27 @@ async function setup(t, role, width) {
   };
   const stock = {
     arreteAu: now,
-    total: 1,
-    sansAlerte: 1,
+    total: 3,
+    sansAlerte: 3,
     alertes: 0,
     critiques: 0,
     seuils: { warningAfterHours: 72, criticalAfterHours: 120 },
     repartition: [],
-    conteneurs: [{ ...containers[2], paysDestination: 'MALI', niveau: 'normal', heuresSejour: 0 }],
+    conteneurs: [
+      { ...containers[2], paysDestination: 'MALI', niveau: 'normal', heuresSejour: 0 },
+      { ...containers[2], id: 5, numeroConteneur: 'TEST-NIGER', terminalAffecte: 'TOGO', paysDestination: 'Niger', niveau: 'normal', heuresSejour: 0 },
+      { ...containers[2], id: 6, numeroConteneur: 'TEST-INCONNU', terminalAffecte: 'TOGO', paysDestination: null, niveau: 'normal', heuresSejour: 0 },
+    ],
   };
   const expiry = Buffer.from(JSON.stringify({ exp: instant.getTime() / 1000 + 3600 })).toString('base64');
+  const lot = {
+    id: 72, action: role.startsWith('CONTROLEUR') ? 'SORTIE_TERMINAL' : 'ENTREE_PIA',
+    date: now, createdAt: now, agent: 'Agent Test', reconstitue: false,
+    count: 2, lct: terminal === 'LCT' ? 2 : 0, togo: terminal === 'TOGO' ? 2 : 0, destination: null,
+  };
   const routes = {
+    'GET /api/operations/lots': { lots: [lot], total: 1, pageSize: 20 },
+    'GET /api/operations/lots/72': { lot: { ...lot, notes: 'Lot de recette', lignes: containers.slice(0, 2).map(row => ({ ...row, conteneurId: row.id })) } },
     'POST /api/auth/login': {
       user: { id: 1, prenom: 'Agent', nom: 'Test', role },
       accessToken: 'test',
@@ -91,7 +102,6 @@ async function setup(t, role, width) {
     'GET /api/conteneurs/1': { conteneur: containers[0] },
     'GET /api/conteneurs/2': { conteneur: containers[1] },
     'POST /api/conteneurs/sorties-terminal': { count: 1 },
-    'POST /api/conteneurs/operations-pia': { count: 1 },
     'GET /api/operations/pia': {
       stats: { ...stats, attendus: 2, attendusLct: 1, attendusTogo: 1, sejourMoyenHeures: 1 },
       conteneurs: [
@@ -112,6 +122,17 @@ async function setup(t, role, width) {
     const url = new URL(request.url());
     const key = request.method() + ' ' + url.pathname;
     if (url.origin === origin) {
+      if (key === 'GET /api/operations/lots/72/excel') {
+        return route.fulfill({ body: 'fixture', headers: { 'Content-Disposition': 'attachment; filename="pia-trace-lot-72-2026-09-24.xlsx"' } });
+      }
+      if (key === 'POST /api/conteneurs/operations-pia') {
+        const operation = request.postDataJSON();
+        if (operation.action === 'SORTIE_PIA') {
+          stock.conteneurs = stock.conteneurs.filter(item => !operation.rows.some(row => row.id === item.id));
+          stock.total = stock.sansAlerte = stock.conteneurs.length;
+        }
+        return route.fulfill({ json: { count: operation.rows.length, lotId: 72 } });
+      }
       if (Object.hasOwn(routes, key)) return route.fulfill({ json: routes[key] });
       const file = url.pathname === '/login' ? 'index.html' : url.pathname.slice(1);
       if (/^(index\.html|assets\/[\w.-]+|[\w-]+\.(jpg|svg))$/.test(file)) {
@@ -149,9 +170,9 @@ async function checkProfile(page, role, mobile) {
   await page.getByRole('button', { name: 'Se connecter' }).click();
   const home = role === 'ADMIN' || role === 'LOGISTICIEN';
   if (role === 'AGENT_PIA') {
-    // Aucun conteneur en route dans ce jeu de données, mais un séjour en cours.
+    // Aucun conteneur en route sur le tableau de bord, mais trois séjours en cours.
     await page.getByText('Aucune entrée à valider', { exact: true }).waitFor();
-    assert.equal(await q('.ops-metric[href="/sejours"] strong').innerText(), '1');
+    assert.equal(await q('.ops-metric[href="/sejours"] strong').innerText(), '3');
   } else {
     await q(home ? '.metrics' : '.operational-dashboard-grid .queue-list').waitFor();
   }
@@ -186,10 +207,10 @@ async function checkProfile(page, role, mobile) {
     await weekly;
     await q('.metrics').waitFor();
     await q('.sit a[href="/sejours"]').click();
-    await q('.stock-list tbody tr').waitFor();
+    await q('.stock-list tbody tr').first().waitFor();
   } else if (role === 'AGENT_PIA') {
     await q('.ops-metric[href="/sejours"]').click();
-    await q('.stock-list tbody tr').waitFor();
+    await q('.stock-list tbody tr').first().waitFor();
     await page.getByRole('link', { name: 'Entrées et sorties PIA' }).click();
     await page.getByRole('button', { name: 'Tout sélectionner (2)' }).click();
     assert.equal(await q('.batch-reference input:checked').count(), 2);
@@ -207,28 +228,37 @@ async function checkProfile(page, role, mobile) {
     assert.deepEqual(arrival.rows.map(row => row.id), [2]);
     assert.ok(!('paysDestination' in arrival));
     await entry.waitFor({ state: 'hidden' });
+    await page.getByRole('link', { name: 'Voir le lot n° 72' }).waitFor();
     await page.getByRole('tab', { name: /Entrés à la PIA/ }).click();
-    assert.equal(await q('.batch-reference input').count(), 1);
+    assert.equal(await q('.batch-reference input').count(), 3);
     await page.getByRole('tab', { name: /Sortis de la PIA/ }).click();
     assert.equal(await q('.batch-reference input').count(), 0);
     await page.getByRole('link', { name: 'En séjour · Sortie groupée' }).click();
-    await page.getByRole('button', { name: 'Tout sélectionner (1)' }).click();
-    await page.getByRole('button', { name: 'Sortie groupée · 1' }).click();
+    await page.getByRole('button', { name: 'Tout sélectionner (3)' }).click();
+    await page.getByRole('button', { name: 'Sortie groupée · 3' }).click();
     const departure = page.getByRole('dialog', { name: 'Sortie groupée · PIA' });
-    const confirm = departure.getByRole('button', { name: 'Confirmer la sortie (1)' });
-    assert.ok(await confirm.isDisabled());
-    await departure.getByLabel('Pays de destination commun').selectOption('Niger');
-    await departure.getByRole('alert').waitFor();
+    const confirm = departure.getByRole('button', { name: /Confirmer la sortie/ });
     assert.ok(await confirm.isDisabled());
     await departure.getByLabel('Pays de destination commun').selectOption('Mali');
+    await departure.getByRole('alert').waitFor();
+    assert.ok(await confirm.isDisabled());
+    await departure.getByLabel('Pays de destination commun').selectOption('Niger');
+    await departure.getByText(/Destination différente : TEST0000002/).waitFor();
+    await departure.getByRole('button', { name: /Retirer du lot/ }).click();
+    await departure.getByText(/Hors du lot, toujours en séjour : TEST0000002/).waitFor();
+    assert.equal(await departure.locator('li').count(), 2);
+    assert.equal(await confirm.innerText(), 'Confirmer la sortie (2)');
     await checkWidth(page);
     const exited = page.waitForRequest('**/api/conteneurs/operations-pia');
     await confirm.click();
     const leaving = (await exited).postDataJSON();
     assert.equal(leaving.action, 'SORTIE_PIA');
-    assert.equal(leaving.paysDestination, 'Mali');
-    assert.deepEqual(leaving.rows.map(row => row.id), [3]);
+    assert.equal(leaving.paysDestination, 'Niger');
+    assert.deepEqual(leaving.rows.map(row => row.id), [5, 6]);
     await departure.waitFor({ state: 'hidden' });
+    await page.getByRole('button', { name: 'Tout sélectionner (1)' }).waitFor();
+    assert.equal(await q('.stock-list tbody tr').count(), 1);
+    assert.match(await q('.stock-list tbody tr').innerText(), /TEST0000002/);
     await checkWidth(page);
     await q('.stock-list').getByRole('link', { name: 'Enregistrer la sortie' }).click();
     await q('#checkpointCountry option[value="Mali"]').waitFor({ state: 'attached' });
@@ -296,6 +326,24 @@ async function checkProfile(page, role, mobile) {
     assert.ok(await q('#stats-terminal').isDisabled());
     await q('.ops-metric-strip').first().waitFor();
   }
+  await checkWidth(page);
+  await menu();
+  await page.getByRole('navigation').getByRole('link', { name: 'Lots traités' }).click();
+  await page.getByRole('link', { name: 'Voir le lot 72' }).waitFor();
+  await page.getByRole('combobox', { name: 'Période', exact: true }).selectOption('semaine');
+  await page.getByRole('searchbox').fill('BL-0');
+  const filtered = page.waitForRequest(req => req.url().includes('search=BL-0'));
+  await page.getByRole('button', { name: 'Rechercher', exact: true }).click();
+  assert.equal(new URL((await filtered).url()).searchParams.get('periode'), 'semaine');
+  await page.getByRole('link', { name: 'Voir le lot 72' }).click();
+  await page.getByText('Notes : Lot de recette').waitFor();
+  assert.equal(await q('.queue-list tbody tr').count(), 2);
+  await checkWidth(page);
+  const downloaded = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Exporter le lot 72 en Excel' }).click();
+  assert.equal((await downloaded).suggestedFilename(), 'pia-trace-lot-72-2026-09-24.xlsx');
+  await page.getByRole('link', { name: 'Tous les lots' }).click();
+  assert.equal(await page.getByRole('searchbox').inputValue(), 'BL-0');
   await checkWidth(page);
   await menu();
   await page.getByRole('button', { name: 'Déconnexion' }).click();

@@ -10,6 +10,7 @@ import { buildStatisticsWorkbook } from '../services/statistics-export';
 import { readSettings } from '../services/operational-settings';
 import { currentPiaStock, buildCurrentStockWorkbook, type StockFilter } from '../services/current-pia-stock';
 import { operationScopeFor, parseOperationTerminal } from '../services/operation-terminal';
+import lots from './lots';
 
 const statisticsSelect = {
   paysDestination: true,
@@ -26,6 +27,8 @@ router.use((req, res, next) => {
   try { parseOperationTerminal(req.query.terminal); next(); }
   catch { res.status(400).json({ error: 'Terminal invalide : utilisez TOUS, LCT ou TOGO.' }); }
 });
+
+router.use('/lots', lots);
 
 const listSelect = {
   id: true,

@@ -277,7 +277,7 @@ export const conteneurService = {
   addCheckpoint: (id: number, data: CreateCheckpointRequest) =>
     api.post<{ checkpoint: Checkpoint }>(`/conteneurs/${id}/checkpoints`, data),
   recordBatch: (data: OperationBatchData) =>
-    api.post<{ count: number }>('terminal' in data ? '/conteneurs/sorties-terminal' : '/conteneurs/operations-pia', data, { timeout: 30000 }),
+    api.post<{ count: number; lotId: number }>('terminal' in data ? '/conteneurs/sorties-terminal' : '/conteneurs/operations-pia', data, { timeout: 30000 }),
 };
 
 export const manifesteService = {
@@ -300,6 +300,30 @@ export const manifesteService = {
   },
 };
 
+export type LotAction = 'ENTREE_PIA' | 'SORTIE_PIA' | 'SORTIE_TERMINAL';
+interface LotInfo {
+  id: number;
+  action: LotAction;
+  agent: string;
+  date: string;
+  createdAt: string;
+  reconstitue: boolean;
+}
+export type LotSummary = LotInfo & { count: number; lct: number; togo: number; destination: string | null };
+export type LotDetail = LotInfo & {
+  notes: string | null;
+  lignes: (Pick<Conteneur, 'numeroConteneur' | 'numeroBL' | 'atp' | 'terminalAffecte' | 'paysDestination'> & { conteneurId: number })[];
+};
+export const lotService = {
+  list: (params: { page: number; periode?: OperationPeriod; date?: string; action?: LotAction; search?: string }) =>
+    api.get<{ lots: LotSummary[]; pageSize: number; total: number }>('/operations/lots', { params }),
+  detail: (id: number) => api.get<{ lot: LotDetail }>('/operations/lots/' + id),
+  download: async (id: number) => {
+    const response = await api.get<Blob>('/operations/lots/' + id + '/excel', { responseType: 'blob' });
+    saveExcel(response, 'pia-trace-lot-' + id + '.xlsx');
+  },
+};
+
 export const operationService = {
   getCurrentStock: (terminal: 'TOUS' | 'LCT' | 'TOGO' = 'TOUS') => api.get<{ stock: CurrentPiaStock }>('/operations/stock-actuel', { params: { terminal } }),
   getExpected: (periode: OperationPeriod, date?: string) => api.get<{ conteneurs: Conteneur[] }>('/operations/attendus', { params: { periode, date } }),
@@ -308,16 +332,20 @@ export const operationService = {
   getStats: (periode: OperationPeriod, date?: string, terminal: 'TOUS' | 'LCT' | 'TOGO' = 'TOUS') => api.get<{ stats: OperationStats }>('/operations/stats', { params: { periode, date, terminal } }),
   exportExcel: async (liste: OperationExportKind | 'statistiques' | 'stock-actuel', periode: OperationPeriod, date?: string, filtre?: string, terminal: 'TOUS' | 'LCT' | 'TOGO' = 'TOUS') => {
     const response = await api.get<Blob>(liste === 'stock-actuel' ? '/operations/stock-actuel.xlsx' : liste === 'statistiques' ? '/operations/stats-export.xlsx' : '/operations/export.xlsx', { params: liste === 'stock-actuel' ? { filtre, terminal } : { liste, periode, date, terminal }, responseType: 'blob' });
+    saveExcel(response, `pia-trace-${liste}-${periode}.xlsx`);
+  },
+};
+
+function saveExcel(response: { data: Blob; headers: Record<string, unknown> }, fallback: string) {
     const disposition = String(response.headers['content-disposition'] ?? '');
-    const filename = disposition.match(/filename="?([^";]+)"?/i)?.[1] ?? `pia-trace-${liste}-${periode}.xlsx`;
+    const filename = disposition.match(/filename="?([^";]+)"?/i)?.[1] ?? fallback;
     const url = URL.createObjectURL(response.data);
     const anchor = document.createElement('a');
     anchor.href = url;
     anchor.download = filename;
     anchor.click();
     URL.revokeObjectURL(url);
-  },
-};
+}
 
 // Users
 export interface CurrentPiaStock {

@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { isAxiosError } from 'axios';
 import { conteneurService, settingsService, type Conteneur } from '../services/api';
@@ -20,7 +21,22 @@ export type BatchRow = Pick<
   | 'dateSortiePia'
   | 'dateSortieTerminal'
 >;
-type Selection = { action: Action; checked: BatchRow[]; onChange: (value: BatchRow[]) => void };
+type Selection = {
+  action: Action;
+  checked: BatchRow[];
+  onChange: (value: BatchRow[]) => void;
+};
+
+// Match configuredDestination on the API, including apostrophes and accents.
+function countryKey(name: string) {
+  return name
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[’']/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .toUpperCase();
+}
 
 function eligible(row: BatchRow, action: Action) {
   if (!row.updatedAt || row.dateSortiePia) return false;
@@ -66,13 +82,10 @@ export function OperationBatch({ action, rows, checked, onChange }: Selection & 
   const conflicts =
     exit && country
       ? checked.filter(
-          (row) =>
-            row.paysDestination &&
-            row.paysDestination
-              .trim()
-              .localeCompare(country, 'fr', { sensitivity: 'base', ignorePunctuation: true }) !== 0,
+          (row) => row.paysDestination && countryKey(row.paysDestination) !== countryKey(country),
         )
       : [];
+  const [excluded, setExcluded] = useState<BatchRow[]>([]);
   const client = useQueryClient();
   const terminal = checked[0]?.terminalAffecte;
   const stale = checked.some(
@@ -136,6 +149,7 @@ export function OperationBatch({ action, rows, checked, onChange }: Selection & 
             setDate(new Date().toISOString().slice(0, 16));
             setNotes('');
             setCountry('');
+            setExcluded([]);
             setOpen(true);
             dialog.current?.showModal();
           }}
@@ -158,6 +172,11 @@ export function OperationBatch({ action, rows, checked, onChange }: Selection & 
         <p role="status">
           {save.data.data.count} {entry ? 'entrée(s)' : 'sortie(s)'} enregistrée(s) ·{' '}
           {'terminal' in save.variables ? terminalLabel(save.variables.terminal) : 'PIA'}.
+          {save.data.data.lotId && (
+            <Link className="ops-button" to={'/lots/' + save.data.data.lotId}>
+              Voir le lot n° {save.data.data.lotId}
+            </Link>
+          )}
         </p>
       )}
       <dialog
@@ -179,7 +198,12 @@ export function OperationBatch({ action, rows, checked, onChange }: Selection & 
               rows: checked.map(({ id, updatedAt }) => ({ id, updatedAt })),
             };
             if (entry) save.mutate({ ...common, action: 'ENTREE_PIA' });
-            else if (exit) save.mutate({ ...common, action: 'SORTIE_PIA', paysDestination: country });
+            else if (exit)
+              save.mutate({
+                ...common,
+                action: 'SORTIE_PIA',
+                paysDestination: country,
+              });
             else if (terminal) save.mutate({ ...common, terminal });
           }}
         >
@@ -242,10 +266,32 @@ export function OperationBatch({ action, rows, checked, onChange }: Selection & 
                 </button>
               )}
               {!!conflicts.length && (
-                <p role="alert">
-                  Destination différente :{' '}
-                  {conflicts.map((row) => row.numeroConteneur || row.numeroBL).join(', ')}. Traitez ces unités
-                  séparément.
+                <div>
+                  <p role="alert">
+                    Destination différente :{' '}
+                    {conflicts.map((row) => row.numeroConteneur || row.numeroBL).join(', ')}. Ces conteneurs
+                    doivent sortir séparément.
+                  </p>
+                  {conflicts.length < checked.length && (
+                    <button
+                      type="button"
+                      className="ops-button"
+                      disabled={save.isPending || stale || !countries.includes(country)}
+                      onClick={() => {
+                        setExcluded([...excluded, ...conflicts]);
+                        onChange(checked.filter((row) => !conflicts.includes(row)));
+                        save.reset();
+                      }}
+                    >
+                      Retirer du lot les destinations différentes ({conflicts.length})
+                    </button>
+                  )}
+                </div>
+              )}
+              {!!excluded.length && (
+                <p role="status">
+                  Hors du lot, toujours en séjour :{' '}
+                  {excluded.map((row) => row.numeroConteneur || row.numeroBL).join(', ')}.
                 </p>
               )}
             </>
@@ -264,7 +310,9 @@ export function OperationBatch({ action, rows, checked, onChange }: Selection & 
           {save.isError && (
             <p role="alert">
               {(isAxiosError(save.error) && save.error.response?.data?.error) ||
-                'Confirmation non reçue. Vérifiez les sorties avant de réessayer.'}
+                (entry
+                  ? 'Confirmation non reçue. Vérifiez les entrées avant de réessayer.'
+                  : 'Confirmation non reçue. Vérifiez les sorties avant de réessayer.')}
             </p>
           )}
           <div className="ops-form-actions">

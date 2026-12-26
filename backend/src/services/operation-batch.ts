@@ -143,6 +143,33 @@ export async function recordBatch(
           details: notes || null,
         })),
       });
+      const lotId = Math.min(...checkpoints.map((cp) => cp.id));
+      const actor = await tx.user.findUniqueOrThrow({
+        where: { id: actorId },
+        select: { prenom: true, nom: true },
+      });
+      await tx.lotOperation.create({
+        data: {
+          id: lotId,
+          action: 'action' in input ? input.action : 'SORTIE_TERMINAL',
+          date,
+          agentId: actorId,
+          agent: (actor.prenom + ' ' + actor.nom).trim(),
+          notes: notes || null,
+          lignes: {
+            createMany: {
+              data: containers.map((row) => ({
+                conteneurId: row.id,
+                numeroConteneur: row.numeroConteneur,
+                numeroBL: row.numeroBL,
+                atp: row.atp,
+                terminalAffecte: row.terminalAffecte,
+                paysDestination: country ?? row.paysDestination,
+              })),
+            },
+          },
+        },
+      });
       const recipients = await tx.user.findMany({
         where: {
           isActive: true,
@@ -152,7 +179,7 @@ export async function recordBatch(
         },
         select: { id: true, role: true },
       });
-      return tx.notification.createManyAndReturn({
+      const notifications = await tx.notification.createManyAndReturn({
         data: containers.flatMap((row) => {
           const ref = [row.numeroConteneur, `B/L ${row.numeroBL}`, row.atp].filter(Boolean).join(' / ');
           const message = terminal
@@ -174,6 +201,7 @@ export async function recordBatch(
             }));
         }),
       });
+      return { lotId, notifications };
     },
     { timeout: 15000 },
   );

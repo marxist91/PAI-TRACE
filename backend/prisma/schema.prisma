@@ -163,6 +163,34 @@ enum TypeCheckpoint {
   PIA
 }
 
+// Snapshots kept independently of later changes to containers and user profiles.
+model LotOperation {
+  id          Int      @id // first checkpoint ID of the transaction
+  action      String
+  date        DateTime
+  createdAt   DateTime @default(now())
+  agentId     Int
+  agent       String
+  notes       String?
+  reconstitue Boolean  @default(false)
+  lignes      LigneLot[]
+
+  @@index([date, id])
+}
+
+model LigneLot {
+  lotId           Int
+  lot             LotOperation    @relation(fields: [lotId], references: [id], onDelete: Cascade)
+  conteneurId     Int
+  numeroConteneur String?
+  numeroBL        String
+  atp             String?
+  terminalAffecte TerminalAffecte?
+  paysDestination String?
+
+  @@id([lotId, conteneurId])
+}
+
 model Checkpoint {
   id          Int            @id @default(autoincrement())
   conteneurId Int

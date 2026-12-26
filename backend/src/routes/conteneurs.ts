@@ -318,11 +318,11 @@ function batchHandler(schema: typeof exitBatchSchema | typeof piaBatchSchema) {
       return;
     }
     try {
-      const notifications = await recordBatch(parsed.data, req.user!.id);
+      const { lotId, notifications } = await recordBatch(parsed.data, req.user!.id);
       publishNotifications(notifications);
       const statut = 'terminal' in parsed.data ? 'SORTI_TERMINAL' : parsed.data.action === 'ENTREE_PIA' ? 'ENTRE_PIA' : 'SORTI_PIA';
       publishOperationChange(req.user!.id, { statut, count: rows.length });
-      res.status(201).json({ count: rows.length });
+      res.status(201).json({ count: rows.length, lotId });
     } catch (err) {
       if (err instanceof BatchConflict) {
         res.status(409).json({ error: err.message + ' Aucune opération du lot enregistrée.' });

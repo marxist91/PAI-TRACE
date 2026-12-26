@@ -17,6 +17,27 @@
   opérationnels. Pour un terminal, le sélecteur est fixé sur son propre périmètre ;
   les restrictions côté serveur demeurent inchangées.
 
+## Lots traités
+
+- Après validation d’une opération groupée, « Voir le lot » ouvre son détail.
+  Le menu « Lots traités » (`/lots`) permet de retrouver une opération par numéro de
+  lot, agent, conteneur, B/L, ATP ou pays. Les filtres jour, semaine et mois
+  portent sur la date d’opération à Lomé (UTC), pas sur la date de saisie.
+- La recherche renvoie les lots entiers. Le bouton Excel de la liste ou de la
+  fiche exporte toutes les lignes du lot, avec l’agent, les dates et les notes.
+  Les références des nouveaux lots sont figées dans la transaction des mouvements.
+- PIA : entrées et sorties PIA. Chaque terminal : ses propres sorties terminal.
+  Admin et logisticien : tous les lots. Les mêmes règles s’appliquent aux exports.
+- Déploiement : sauvegarder la base, suspendre les validations groupées, appliquer
+  la migration Prisma `20261226130000_operation_batches` et basculer sur la nouvelle
+  version avant de reprendre les validations. Vérifier les lots repris dans le menu.
+  Ne pas relancer la reprise après le déploiement.
+- Les anciens mouvements ne comportaient pas d’identifiant de lot. La reprise
+  regroupe uniquement 2 à 100 conteneurs distincts avec les mêmes horodatages
+  techniques, agent, opération, poste, lieu, date et notes. Ces lots sont signalés
+  comme « reconstitués », avec les références disponibles à la migration. Les
+  destinations des anciennes entrées ne sont pas déduites des sorties ultérieures.
+
 ## Vérifications du 24 septembre 2026
 
 82 tests backend, 20 tests frontend, builds backend/web et 3 tests de budget JS réussis.

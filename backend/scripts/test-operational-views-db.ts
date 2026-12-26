@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import request from 'supertest';
 import bcrypt from 'bcrypt';
+import ExcelJS from 'exceljs';
 import { resolve } from 'node:path';
 
 async function main() {
@@ -149,6 +150,119 @@ async function main() {
         assert.equal(await prisma.notification.count({ where: { ...where, userId: actors[1]!.id } }), 0);
       }
       console.log('OK PIA : 100 entrées puis 100 sorties, stock, droits, concurrence, destinations et notifications.');
+
+      // Une réception des deux terminaux, puis deux départs distincts selon le pays.
+      const mixedDate = new Date(now.getTime() - 86400_000);
+      mixedDate.setUTCHours(10, 0, 0, 0);
+      const daily = async () => (await getPia('stats?periode=jour&date=' + mixedDate.toISOString().slice(0, 10))).body.stats;
+      const before = await daily();
+      const mixed = await prisma.conteneur.createManyAndReturn({
+        data: Array.from({ length: 18 }, (_, i) => ({
+          numeroConteneur: 'MIX-' + i + run, numeroBL: 'MIX-BL-' + i,
+          consignataireId: company.id, clientId: actors[0]!.id, destination: 'TRANSIT',
+          typeMarchandise: 'Test', statut: 'SORTI_TERMINAL' as const,
+          terminalAffecte: i < 8 ? 'LCT' as const : 'TOGO' as const,
+          paysDestination: i % 2 ? 'Mali' : 'Niger',
+          dateArrivee: earlier, dateDebarquement: earlier, dateSortieTerminal: earlier,
+        })),
+        select: { id: true, updatedAt: true, terminalAffecte: true, paysDestination: true },
+      });
+      const mixedIds = mixed.map(row => row.id);
+      containers.push(...mixedIds);
+      const received = await pia({
+        action: 'ENTREE_PIA', date: mixedDate.toISOString(),
+        rows: mixed.map(({ id, updatedAt }) => ({ id, updatedAt })),
+      });
+      assert.equal(received.status, 201);
+      assert.equal(received.body.count, 18);
+      const current = async () => (await getPia('stock-actuel')).body.stock.conteneurs as
+        { id: number; updatedAt: string; paysDestination: string }[];
+      const inStock = await current();
+      assert.equal(inStock.length, 18);
+      const depart = (paysDestination: string, rows: typeof inStock) => pia({
+        action: 'SORTIE_PIA', date: new Date(mixedDate.getTime() + 3600000).toISOString(),
+        paysDestination, rows: rows.map(({ id, updatedAt }) => ({ id, updatedAt })),
+      });
+      assert.equal((await depart('Mali', inStock)).status, 409);
+      const snapshot = (rows: typeof inStock) => rows.map(({ id, updatedAt }) => ({ id, updatedAt }));
+      assert.deepEqual(snapshot(await current()), snapshot(inStock));
+      for (const [country, stayed] of [['Mali', 9], ['Niger', 0]] as const) {
+        const group = inStock.filter(row => row.paysDestination === country);
+        const result = await depart(country, group);
+        assert.equal(result.status, 201);
+        assert.equal(result.body.count, 9);
+        const present = await current();
+        assert.equal(present.length, stayed);
+        assert.ok(present.every(row => row.paysDestination === 'Niger'));
+        const stats = await daily();
+        assert.equal(stats.entreesPia - before.entreesPia, 18);
+        assert.equal(stats.sortiesPia - before.sortiesPia, 18 - stayed);
+        assert.equal(stats.enSejour, stayed);
+        assert.equal(stats.ecartStock, 0);
+      }
+      for (const [index, terminal] of ['LCT', 'TOGO'].entries()) {
+        const expected = mixed.filter(row => row.terminalAffecte === terminal).map(row => row.id).sort();
+        for (const type of ['ARRIVEE_PIA', 'SORTIE_PIA']) {
+          const sent = await prisma.notification.findMany({
+            where: { userId: actors[index]!.id, type, conteneurId: { in: mixedIds } },
+            select: { conteneurId: true },
+          });
+          assert.deepEqual(sent.map(item => item.conteneurId).sort(), expected);
+        }
+      }
+      console.log('OK lot mixte PIA : 8 LCT + 10 Togo, deux sorties de 9, stock, statistiques et notifications par terminal.');
+      const lots = (path = '', token = piaToken) =>
+        request(app).get('/api/operations/lots' + path).set('Authorization', 'Bearer ' + token);
+      const togoToken = generateAccessToken(verifyRefreshToken(await createRefreshToken(actors[1]!.id)));
+      const terminalLot = responses.find(r => r.status === 201)!.body.lotId;
+      const mixedLot = received.body.lotId;
+      assert.ok(mixedLot && terminalLot);
+      assert.equal((await lots()).body.total, 5); // 100 + 100, 18 + 9 + 9, no rejected or individual movements
+      assert.equal((await lots('', lctToken)).body.total, 1);
+      assert.equal((await lots('', togoToken)).body.total, 0);
+      assert.equal((await lots('/' + terminalLot, piaToken)).status, 404);
+      assert.equal((await lots('/' + terminalLot + '/excel', togoToken)).status, 404);
+      assert.equal((await lots('/' + mixedLot + '/excel', lctToken)).status, 404);
+      assert.equal((await lots('/' + mixedLot, togoToken)).status, 404);
+      assert.equal((await lots('?date=2026-02-31')).status, 400);
+      const day = mixedDate.toISOString().slice(0, 10);
+      const summary = (await lots('?date=' + day + '&periode=jour&action=ENTREE_PIA&search=MIX-BL-12')).body;
+      assert.equal(summary.total, 1);
+      const item = summary.lots[0];
+      assert.deepEqual([item.id, item.count, item.lct, item.togo], [mixedLot, 18, 8, 10]);
+      const departuresOnDay = (await lots('?date=' + day + '&action=SORTIE_PIA')).body.lots;
+      assert.equal(departuresOnDay.length, 2);
+      assert.notEqual(departuresOnDay[0].id, departuresOnDay[1].id);
+      assert.deepEqual(departuresOnDay.map((b: { destination: string }) => b.destination).sort(), ['Mali','Niger']);
+      await prisma.conteneur.update({ where: { id: mixedIds[0] }, data: { numeroBL: 'BL-MODIFIE' } });
+      const detail = (await lots('/' + mixedLot)).body.lot;
+      assert.equal(detail.lignes.length, 18);
+      assert.equal(detail.reconstitue, false);
+      assert.ok(detail.lignes.every((line: { numeroBL: string }) => line.numeroBL.startsWith('MIX-BL-')));
+      const workbook = async (id: number, token: string, count: number) => {
+        const download = await lots('/' + id + '/excel', token).buffer(true).parse((stream, done) => {
+          const chunks: Buffer[] = [];
+          stream.on('data', chunk => chunks.push(chunk));
+          stream.on('end', () => done(null, Buffer.concat(chunks)));
+        });
+        assert.equal(download.status, 200);
+        assert.match(download.headers['content-disposition'], new RegExp('pia-trace-lot-' + id + '-'));
+        const book = new ExcelJS.Workbook();
+        await book.xlsx.load(download.body);
+        const sheet = book.getWorksheet('Lot ' + id)!;
+        assert.equal(sheet.rowCount, 6 + count);
+        assert.equal(sheet.getCell('B6').value, 'Conteneur');
+        return sheet;
+      };
+      const exported = await workbook(mixedLot, piaToken, 18);
+      assert.deepEqual(exported.getColumn(2).values.slice(7), detail.lignes.map((row: { numeroConteneur: string }) => row.numeroConteneur));
+      assert.ok(exported.getCell('A2').text.includes(detail.agent));
+      for (const lot of departuresOnDay) {
+        const sheet = await workbook(lot.id, piaToken, 9);
+        assert.ok(sheet.getColumn(6).values.slice(7).every(value => value === lot.destination));
+      }
+      assert.match((await workbook(terminalLot, lctToken, 100)).getCell('A5').text, /Sortie groupée/);
+      console.log('OK lots : historique, instantanés, filtres, accès croisés refusés et relecture des 4 fichiers Excel.');
     }
     console.log('OK vues opérationnelles : manifeste associé, stock sans sortis, statistiques PIA, isolation LCT/Togo et filtre forcé sans fuite.');
     if (process.env.PREVIEW_OPERATIONAL_VIEWS === '1') {
@@ -159,6 +273,7 @@ async function main() {
       await new Promise<void>(resolve => server.close(() => resolve()));
     }
   } finally {
+    await prisma.lotOperation.deleteMany({ where: { agentId: { in: users } } });
     await prisma.notification.deleteMany({ where: { conteneurId: { in: containers } } });
     await prisma.mouvement.deleteMany({ where: { conteneurId: { in: containers } } });
     await prisma.checkpoint.deleteMany({ where: { conteneurId: { in: containers } } });

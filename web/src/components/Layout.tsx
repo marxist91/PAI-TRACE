@@ -2,6 +2,7 @@ import { Fragment, useEffect, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   ArrowsLeftRight,
+  Stack,
   Bell,
   ChartBar,
   Clock,
@@ -36,6 +37,7 @@ const navItems: Array<{ path: string; label: string; icon: Icon }> = [
   { path: '/checkpoints', label: 'Sorties terminaux', icon: MapPin },
   { path: '/pia', label: 'Flux PIA', icon: Warehouse },
   { path: '/mouvements', label: 'Mouvements', icon: ArrowsLeftRight },
+  { path: '/lots', label: 'Lots traités', icon: Stack },
   { path: '/anomalies', label: 'Anomalies', icon: Warning },
   { path: '/rapports', label: 'Statistiques', icon: ChartBar },
   { path: '/utilisateurs', label: 'Utilisateurs', icon: Users },
@@ -50,6 +52,7 @@ const terminalNavItems: typeof navItems = [
   { path: '/conteneurs', label: 'Conteneurs', icon: ShippingContainer },
   { path: '/checkpoints', label: 'Sorties terminal', icon: MapPin },
   { path: '/mouvements', label: 'Mouvements', icon: ArrowsLeftRight },
+  { path: '/lots', label: 'Lots traités', icon: Stack },
   { path: '/anomalies', label: 'Anomalies', icon: Warning },
   { path: '/rapports', label: 'Statistiques', icon: ChartBar },
 ];
@@ -61,6 +64,7 @@ const piaNavItems: typeof navItems = [
   { path: '/pia', label: 'Entrées / sorties', icon: Warehouse },
   { path: '/checkpoints', label: 'Contrôles PIA', icon: MapPin },
   { path: '/mouvements', label: 'Mouvements', icon: ArrowsLeftRight },
+  { path: '/lots', label: 'Lots traités', icon: Stack },
   { path: '/anomalies', label: 'Anomalies', icon: Warning },
   { path: '/rapports', label: 'Statistiques', icon: ChartBar },
 ];

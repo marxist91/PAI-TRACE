@@ -12,6 +12,7 @@ const ConteneurFormPage = lazy(() => import('./pages/ConteneurFormPage'));
 const CheckpointsPage = lazy(() => import('./pages/CheckpointsPage'));
 const RapportsPage = lazy(() => import('./pages/RapportsPage'));
 const MouvementsPage = lazy(() => import('./pages/MouvementsPage'));
+const LotsPage = lazy(() => import('./pages/LotsPage'));
 const AnomaliesPage = lazy(() => import('./pages/AnomaliesPage'));
 const UtilisateursPage = lazy(() => import('./pages/UtilisateursPage'));
 const ParametresPage = lazy(() => import('./pages/ParametresPage'));
@@ -75,6 +76,7 @@ export default function App() {
         <Route path="checkpoints" element={<RoleRoute roles={['LOGISTICIEN', 'CONTROLEUR_LCT', 'CONTROLEUR_TOGO', 'AGENT_PIA']}><CheckpointsPage /></RoleRoute>} />
         <Route path="rapports" element={<RoleRoute roles={['LOGISTICIEN', 'CONTROLEUR_LCT', 'CONTROLEUR_TOGO', 'AGENT_PIA']}><RapportsPage /></RoleRoute>} />
         <Route path="mouvements" element={<MouvementsPage />} />
+        <Route path="lots/:id?" element={<RoleRoute roles={['LOGISTICIEN', 'AGENT_PIA', 'CONTROLEUR_LCT', 'CONTROLEUR_TOGO']}><LotsPage /></RoleRoute>} />
         <Route path="anomalies" element={<RoleRoute roles={['LOGISTICIEN', 'CONTROLEUR_LCT', 'CONTROLEUR_TOGO', 'AGENT_PIA']}><AnomaliesPage /></RoleRoute>} />
         <Route path="utilisateurs" element={<RoleRoute roles={['ADMIN']}><UtilisateursPage /></RoleRoute>} />
         <Route path="parametres" element={<RoleRoute roles={['ADMIN']}><ParametresPage /></RoleRoute>} />
