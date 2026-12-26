@@ -14,6 +14,7 @@ import { useAuth } from '../contexts/AuthContext';
 import {
   lotService,
   type LotAction,
+  type LotDetail,
   type LotSummary,
   type OperationPeriod,
   type LotProgress,
@@ -39,12 +40,17 @@ function origins(lot: LotSummary) {
     .join(' · ');
 }
 
-const states = {
+type LineState = LotDetail['lignes'][number]['etat'];
+type LineFilter = 'TOUS' | 'RESTANTS' | LineState;
+const states: Record<LineState, string> = {
   EN_ROUTE: 'En route',
   EN_SEJOUR: 'En séjour',
   SORTI_PIA: 'Sorti de la PIA',
   A_VERIFIER: 'À vérifier',
 };
+function searchKey(value: string) {
+  return value.trim().normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+}
 const percent = (p: LotProgress) => p.pourcentage.toLocaleString('fr-FR') + ' %';
 function Progress({ value: p }: { value: LotProgress }) {
   return (
@@ -81,7 +87,8 @@ function Excel({ id, tracking = false }: { id: number; tracking?: boolean }) {
 
 function Detail({ id }: { id: number }) {
   const [params] = useSearchParams();
-  const [remaining, setRemaining] = useState(false);
+  const [situation, setSituation] = useState<LineFilter>('TOUS');
+  const [search, setSearch] = useState('');
   const [checked, setChecked] = useState<BatchRow[]>([]);
   const { user } = useAuth();
   const query = useQuery({
@@ -93,9 +100,23 @@ function Detail({ id }: { id: number }) {
   const lot = query.data?.data.lot;
   const p = lot?.progression;
   const canExit = !!user && ['ADMIN', 'LOGISTICIEN', 'AGENT_PIA'].includes(user.role);
-  const eligible = lot?.lignes.flatMap((r) => (r.etat === 'EN_SEJOUR' && r.actuel ? [r.actuel] : [])) ?? [];
-  const visible =
-    lot?.lignes.filter((r) => !remaining || r.etat === 'EN_ROUTE' || r.etat === 'EN_SEJOUR') ?? [];
+  const term = searchKey(search);
+  const filtered = situation !== 'TOUS' || !!term;
+  const visible = (lot?.lignes ?? []).filter((row) => {
+    if (situation === 'RESTANTS') {
+      if (row.etat !== 'EN_ROUTE' && row.etat !== 'EN_SEJOUR') return false;
+    } else if (situation !== 'TOUS' && situation !== row.etat) return false;
+    return !term || [
+      row.numeroConteneur, row.actuel?.numeroConteneur, row.numeroBL, row.atp,
+      terminalLabel(row.terminalAffecte ?? null), row.actuel?.paysDestination || 'À confirmer',
+    ].some((value) => value && searchKey(value).includes(term));
+  });
+  const eligible = visible.flatMap((r) => (r.etat === 'EN_SEJOUR' && r.actuel ? [r.actuel] : []));
+  function filterLines(next: LineFilter, text: string) {
+    setChecked([]);
+    setSituation(next);
+    setSearch(text);
+  }
   return (
     <OpsPage>
       <OpsHeader
@@ -155,25 +176,49 @@ function Detail({ id }: { id: number }) {
               <button
                 type="button"
                 className="ops-button"
-                disabled={!remaining && !p.restants}
-                aria-pressed={remaining}
-                onClick={() => {
-                  setRemaining(!remaining);
-                  setChecked([]);
-                }}
+                disabled={!filtered && !p.restants}
+                onClick={() => filterLines(filtered ? 'TOUS' : 'RESTANTS', '')}
               >
-                {remaining ? 'Voir tout le lot' : 'Voir les restants (' + p.restants + ')'}
+                {filtered ? 'Voir tout le lot' : 'Voir les restants (' + p.restants + ')'}
               </button>
             }
           >
+            <div className="lot-filters">
+              <label className="ops-field">
+                Rechercher dans ce lot
+                <input
+                  type="search"
+                  className="ops-input"
+                  placeholder="Conteneur, B/L, ATP, terminal ou pays"
+                  value={search}
+                  onChange={(e) => filterLines(situation, e.target.value)}
+                />
+              </label>
+              <label className="ops-field">
+                Situation actuelle
+                <select
+                  className="ops-select"
+                  value={situation}
+                  onChange={(e) => filterLines(e.target.value as LineFilter, search)}
+                >
+                  <option value="TOUS">Toutes les situations ({p.total})</option>
+                  <option value="RESTANTS">Restants ({p.restants})</option>
+                  <option value="EN_ROUTE">En route ({p.enRoute})</option>
+                  <option value="EN_SEJOUR">En séjour ({p.enSejour})</option>
+                  <option value="SORTI_PIA">Sortis de la PIA ({p.sorties})</option>
+                  <option value="A_VERIFIER">À vérifier ({p.aVerifier})</option>
+                </select>
+              </label>
+            </div>
             {p.aVerifier > 0 && (
               <p className="manifest-count-note">
                 {p.aVerifier} référence(s) à vérifier : parcours introuvable ou incohérent. Hors sélection.
               </p>
             )}
-            {remaining && (
-              <p className="manifest-count-note">
-                {visible.length} restant(s) · Seuls les conteneurs en séjour peuvent sortir de la PIA.
+            {filtered && (
+              <p className="manifest-count-note" role="status">
+                {visible.length ? 'Conteneurs affichés : ' + visible.length + ' sur ' + p.total : 'Aucun conteneur trouvé'}.
+                {' '}Les indicateurs et les exports Excel couvrent tout le lot.
               </p>
             )}
             {lot.reconstitue && (
@@ -186,6 +231,7 @@ function Detail({ id }: { id: number }) {
             {canExit && (
               <OperationBatch
                 fromLot={lot.id}
+                filteredLot={!!term}
                 action="SORTIE_PIA"
                 rows={eligible}
                 checked={checked}
@@ -426,6 +472,7 @@ function History() {
                           Détail
                         </Link>
                         <Excel id={lot.id} />
+                        <Excel id={lot.id} tracking />
                       </div>
                     </td>
                   </tr>

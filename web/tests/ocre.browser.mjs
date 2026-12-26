@@ -338,6 +338,9 @@ async function checkProfile(page, role, mobile) {
   await page.getByRole('navigation').getByRole('link', { name: 'Lots traités' }).click();
   await page.getByRole('link', { name: 'Voir le lot 72' }).waitFor();
   await page.getByText('En cours · 50 %').waitFor();
+  const directTracking = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Exporter le suivi du lot 72 en Excel' }).click();
+  assert.equal((await directTracking).suggestedFilename(), 'pia-trace-suivi-lot-72-2026-09-24.xlsx');
   await page.getByRole('combobox', { name: 'Période', exact: true }).selectOption('semaine');
   await page.getByRole('searchbox').fill('BL-0');
   const filtered = page.waitForRequest(req => req.url().includes('search=BL-0'));
@@ -361,14 +364,44 @@ async function checkProfile(page, role, mobile) {
     await review.getByRole('button',{name:'Annuler'}).click();
   }
   await page.getByRole('button',{name:'Voir tout le lot'}).click();
+  const situation = page.getByRole('combobox', { name: 'Situation actuelle' });
+  const lineSearch = page.getByRole('searchbox', { name: 'Rechercher dans ce lot' });
+  const lotRows = q('.queue-list tbody tr');
+  await situation.selectOption('SORTI_PIA');
+  assert.equal(await lotRows.count(), 1);
+  assert.match(await lotRows.innerText(), /TEST0000001/);
+  assert.equal(await q('.batch-bar').count(), 0);
+  for (const value of ['EN_ROUTE', 'A_VERIFIER']) {
+    await situation.selectOption(value);
+    assert.equal(await lotRows.count(), 0);
+    await page.getByText(/Aucun conteneur trouvé/).waitFor();
+  }
+  await situation.selectOption('EN_SEJOUR');
+  await lineSearch.fill('bl-1');
+  assert.equal(await lotRows.count(), 0);
+  await lineSearch.fill('bl-0');
+  assert.equal(await lotRows.count(), 1);
+  assert.match(await lotRows.innerText(), /TEST0000000/);
+  if (!role.startsWith('CONTROLEUR')) {
+    assert.equal(await lotRows.getByRole('checkbox').isChecked(), false);
+    await lotRows.getByRole('checkbox').check();
+    await lineSearch.fill('a confirmer');
+    assert.equal(await lotRows.getByRole('checkbox').isChecked(), false);
+    await page.getByRole('button', { name: 'Traiter les sorties visibles · 1' }).waitFor();
+  }
+  await checkWidth(page);
   const tracking=page.waitForEvent('download');
   await page.getByRole('button',{name:'Exporter le suivi du lot 72 en Excel'}).click();
   assert.equal((await tracking).suggestedFilename(),'pia-trace-suivi-lot-72-2026-09-24.xlsx');
+  await page.getByRole('button', { name: 'Voir tout le lot' }).click();
+  assert.equal(await lotRows.count(), 2);
+  assert.equal(await lineSearch.inputValue(), '');
   const downloaded = page.waitForEvent('download');
   await page.getByRole('button', { name: 'Exporter le lot 72 en Excel' }).click();
   assert.equal((await downloaded).suggestedFilename(), 'pia-trace-lot-72-2026-09-24.xlsx');
   await page.getByRole('link', { name: 'Tous les lots' }).click();
-  assert.equal(await page.getByRole('searchbox').inputValue(), 'BL-0');
+  assert.equal(await page.getByRole('searchbox', { name: 'Recherche', exact: true }).inputValue(), 'BL-0');
+  assert.equal(await page.getByRole('combobox', { name: 'Période', exact: true }).inputValue(), 'semaine');
   await checkWidth(page);
   await menu();
   await page.getByRole('button', { name: 'Déconnexion' }).click();

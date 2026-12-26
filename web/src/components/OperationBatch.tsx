@@ -68,7 +68,8 @@ export function OperationBatch({
   checked,
   onChange,
   fromLot,
-}: Selection & { rows: BatchRow[]; fromLot?: number }) {
+  filteredLot = false,
+}: Selection & { rows: BatchRow[]; fromLot?: number; filteredLot?: boolean }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [date, setDate] = useState('');
   const [notes, setNotes] = useState('');
@@ -78,6 +79,9 @@ export function OperationBatch({
   const entry = action === 'ENTREE_PIA';
   const exit = action === 'SORTIE_PIA';
   const title = entry ? 'Entrée groupée' : 'Sortie groupée';
+  const lotAction = checked.length
+    ? 'Traiter la sélection'
+    : filteredLot ? 'Traiter les sorties visibles' : 'Traiter les sorties restantes';
   const destinations = useQuery({
     queryKey: ['destination-countries'],
     queryFn: settingsService.getCountries,
@@ -161,8 +165,8 @@ export function OperationBatch({
             dialog.current?.showModal();
           }}
         >
-          {fromLot ? (checked.length ? 'Traiter la sélection' : 'Traiter les sorties restantes') : title} ·{' '}
-          {checked.length || (fromLot ? available.length : 0)}
+          {fromLot ? lotAction : title} ·{' '}
+          {checked.length || (fromLot ? Math.min(available.length, batchLimit) : 0)}
         </button>
       </div>
       <small>

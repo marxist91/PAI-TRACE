@@ -52,7 +52,13 @@
   « Traiter les sorties restantes » propose les unités en séjour du lot. La
   confirmation reste obligatoire et crée un lot de sortie distinct. Les versions
   des dossiers et la destination commune sont revérifiées lors de la validation.
-- « Excel du lot » garde les références d’origine. « Excel de suivi » ajoute une
+- Dans la fiche, la recherche (conteneur, B/L, ATP, terminal ou destination actuelle)
+  se combine avec la situation : restants, en route, en séjour, sortis ou à vérifier.
+  Changer de filtre efface la sélection. Une sortie groupée ne propose que les
+  unités visibles en séjour, dans la limite de 100. « Voir tout le lot » réinitialise
+  les deux filtres. Les indicateurs restent ceux du lot complet.
+- Depuis l’historique ou la fiche, « Excel du lot » garde les références d’origine.
+  « Excel de suivi » ajoute une
   feuille Suivi pour tout le lot, y compris lorsque la liste est filtrée.
   Le séjour est arrêté à la sortie ou à l’heure de génération du fichier (UTC).
 - Dans les listes opérationnelles, chaque identifiant de lot correspond à l’étape
